@@ -12,7 +12,7 @@ const boardNameSchema = z
 const boardItemContentSchema = z
   .string()
   .min(1, 'O conteúdo é obrigatório')
-  .max(500, 'O conteúdo deve ter no máximo 500 caracteres')
+  .max(5000, 'O conteúdo deve ter no máximo 5000 caracteres')
   .transform((c) => c.trim())
   .pipe(z.string().min(1, 'O conteúdo não pode ser apenas espaços em branco'));
 

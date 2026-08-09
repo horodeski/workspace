@@ -63,16 +63,18 @@ describe('Feature: weekly-review, Property 9: Validation schema correctness', ()
 
   it('reviewFormSchema accepts form data where at least one field has non-whitespace content', () => {
     // Generate a valid field: HTML with at least one non-whitespace char
+    // Exclude < and > to avoid stripHtml regex consuming inner content as tags
     const validFieldArb = fc
       .string({ minLength: 1, maxLength: 500 })
-      .filter((s) => s.trim().length > 0)
+      .filter((s) => s.trim().length > 0 && !/[<>]/.test(s))
       .map((s) => `<p>${s}</p>`);
 
     // Generate an optional field: either empty or valid HTML content
+    // Exclude < and > to avoid stripHtml regex consuming inner content as tags
     const optionalFieldArb = fc.oneof(
       fc.constant(''),
       fc.constant('<p></p>'),
-      fc.string({ minLength: 1, maxLength: 200 }).map((s) => `<p>${s}</p>`)
+      fc.string({ minLength: 1, maxLength: 200 }).filter((s) => !/[<>]/.test(s)).map((s) => `<p>${s}</p>`)
     );
 
     // Pick one index to guarantee at least one non-whitespace field

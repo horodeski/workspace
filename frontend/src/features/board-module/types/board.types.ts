@@ -16,7 +16,7 @@ export interface BoardItemSize {
 
 export interface BoardItem {
   id: string; // UUID v4
-  content: string; // 1-500 characters, trimmed
+  content: string; // 1-5000 characters, HTML rich text or plain text
   type: BoardItemType;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
@@ -40,7 +40,7 @@ export const boardItemSchema = z.object({
   content: z
     .string()
     .min(1, 'O conteúdo é obrigatório')
-    .max(500, 'O conteúdo deve ter no máximo 500 caracteres')
+    .max(5000, 'O conteúdo deve ter no máximo 5000 caracteres')
     .refine(
       (val) => val.trim().length > 0,
       'O conteúdo não pode conter apenas espaços'

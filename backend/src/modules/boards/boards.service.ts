@@ -10,6 +10,7 @@ import {
 import { NotFoundError } from '../../shared/errors/errors.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { eventBus } from '../../shared/event-bus/index.js';
+import { sanitizeHtml } from '../../shared/utils/sanitization.js';
 import type { BoardRecord, BoardWithItemsRecord, BoardItemRecord } from './boards.repository.js';
 
 // --- Public types ---
@@ -166,7 +167,7 @@ async function createItem(
   const position = generateRandomPosition(defaultSize);
 
   const record = await boardsRepository.createItem(boardId, {
-    content: data.content,
+    content: sanitizeHtml(data.content),
     type: data.type,
     positionX: position.x,
     positionY: position.y,
@@ -191,7 +192,7 @@ async function updateItem(
   }
 
   const record = await boardsRepository.updateItem(itemId, boardId, {
-    content: data.content,
+    content: sanitizeHtml(data.content),
   });
 
   if (!record) {

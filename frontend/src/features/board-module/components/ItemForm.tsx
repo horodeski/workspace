@@ -1,7 +1,6 @@
 import React from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -12,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { BoardRichTextEditor } from './BoardRichTextEditor';
 import {
   boardItemSchema,
   BoardItemFormData,
@@ -87,19 +87,41 @@ export const ItemForm: React.FC<ItemFormProps> = ({
               </p>
             )}
           </div>
-        ) : (
-          <>
-            <Textarea
+        ) : selectedType === 'link' ? (
+          <div className="flex flex-col gap-1">
+            <Input
               id="content"
-              placeholder="Digite o conteúdo da inspiração..."
+              type="text"
+              placeholder="https://example.com"
               {...register('content')}
+            />
+            <p className="text-xs text-muted-foreground">
+              Cole a URL do link
+            </p>
+            {errors.content && (
+              <p className="text-sm text-destructive">
+                {errors.content.message}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1">
+            <Controller
+              name="content"
+              control={control}
+              render={({ field }) => (
+                <BoardRichTextEditor
+                  content={field.value}
+                  onChange={field.onChange}
+                />
+              )}
             />
             {errors.content && (
               <p className="text-sm text-destructive">
                 {errors.content.message}
               </p>
             )}
-          </>
+          </div>
         )}
       </div>
 
