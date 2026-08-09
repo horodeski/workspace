@@ -46,7 +46,6 @@ export function BoardRichTextEditor({
       Underline,
       Link.configure({
         openOnClick: false,
-        inclusive: false,
         HTMLAttributes: {
           class: 'text-blue-600 underline cursor-pointer',
         },
