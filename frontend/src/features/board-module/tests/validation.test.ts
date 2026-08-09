@@ -54,15 +54,15 @@ describe('validateItemContent', () => {
     expect(result.error).toBe('O conteúdo é obrigatório');
   });
 
-  it('rejects content exceeding 500 characters', () => {
-    const longContent = 'a'.repeat(501);
+  it('rejects content exceeding 5000 characters', () => {
+    const longContent = 'a'.repeat(5001);
     const result = validateItemContent(longContent);
     expect(result.success).toBe(false);
-    expect(result.error).toBe('O conteúdo deve ter no máximo 500 caracteres');
+    expect(result.error).toBe('O conteúdo deve ter no máximo 5000 caracteres');
   });
 
-  it('accepts content with exactly 500 characters', () => {
-    const content = 'a'.repeat(500);
+  it('accepts content with exactly 5000 characters', () => {
+    const content = 'a'.repeat(5000);
     const result = validateItemContent(content);
     expect(result).toEqual({ success: true });
   });
