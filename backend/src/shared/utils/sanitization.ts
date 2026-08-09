@@ -15,9 +15,10 @@ const ALLOWED_TAGS = [
   'h3',
   'blockquote',
   'code',
+  'a',
 ];
 
-const ALLOWED_ATTR: string[] = [];
+const ALLOWED_ATTR = ['href', 'target', 'rel'];
 
 export function sanitizeHtml(dirty: string): string {
   return DOMPurify.sanitize(dirty, {

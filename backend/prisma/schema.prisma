@@ -132,7 +132,7 @@ model BoardItem {
   id        String    @id @default(uuid())
   boardId   String
   board     Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  content   String    @db.VarChar(500)
+  content   String    @db.Text
   type      String    @db.VarChar(10)
   positionX Int       @default(0)
   positionY Int       @default(0)

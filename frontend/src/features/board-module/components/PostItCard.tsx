@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { Quote, Image, Link, StickyNote, Pencil, Trash2, ImageOff } from 'lucide-react';
 import { ResizeHandles } from './ResizeHandles';
+import { RichTextContent } from './RichTextContent';
 import { useDragInteraction } from '../hooks/useDragInteraction';
 import { useResizeInteraction } from '../hooks/useResizeInteraction';
 import { useKeyboardReposition } from '../hooks/useKeyboardReposition';
@@ -135,6 +136,7 @@ export const PostItCard: React.FC<PostItCardProps> = ({
       onBlur={() => setIsFocused(false)}
       onPointerDown={handlePointerDown}
       onKeyDown={handleKeyDown}
+      onDoubleClick={() => onEdit(item)}
       onClick={() => onBringToFront(item.id)}
       data-testid={`postit-card-${item.id}`}
     >
@@ -205,9 +207,7 @@ export const PostItCard: React.FC<PostItCardProps> = ({
               </>
             )
           ) : (
-            <p className="text-sm text-gray-800 whitespace-pre-wrap line-clamp-6 overflow-hidden">
-              {item.content}
-            </p>
+            <RichTextContent content={item.content} />
           )}
         </div>
       </div>

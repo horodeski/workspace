@@ -6,7 +6,7 @@ import {
 } from '../constants';
 
 const ITEM_CONTENT_MIN_LENGTH = 1;
-const ITEM_CONTENT_MAX_LENGTH = 500;
+const ITEM_CONTENT_MAX_LENGTH = 5000;
 
 export const boardNameSchema = z
   .string()
@@ -24,7 +24,7 @@ export const itemContentSchema = z
     message: 'O conteúdo é obrigatório',
   })
   .refine((val) => val.length <= ITEM_CONTENT_MAX_LENGTH, {
-    message: 'O conteúdo deve ter no máximo 500 caracteres',
+    message: 'O conteúdo deve ter no máximo 5000 caracteres',
   });
 
 export function validateBoardName(name: string): {
