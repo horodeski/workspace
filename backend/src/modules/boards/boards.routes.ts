@@ -168,4 +168,31 @@ export const boardsRoutes: FastifyPluginAsync = async (app: FastifyInstance) => 
     const items = await boardsService.batchUpdate(request.userId, boardId, result.data.items);
     return reply.status(200).send(items);
   });
+
+  // POST /api/v1/boards/:boardId/upload — upload image file for board item
+  app.post('/:boardId/upload', async (request, reply) => {
+    const { boardId } = request.params as { boardId: string };
+
+    // Verify board ownership
+    await boardsService.getBoard(request.userId, boardId);
+
+    const file = await request.file();
+    if (!file) {
+      throw new ValidationError([{ path: 'file', message: 'Nenhum arquivo enviado', code: 'required' }]);
+    }
+
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'] as const;
+    const { saveFile: saveUploadedFile, ensureUploadDir: ensureDir } = await import('../../shared/utils/storage.js');
+    const path = await import('node:path');
+
+    const uploadDir = path.join(app.env.UPLOAD_DIR, 'boards', boardId);
+    await ensureDir(uploadDir);
+
+    const saved = await saveUploadedFile(file, uploadDir, app.env.UPLOAD_MAX_SIZE_MB, allowedMimes);
+    const filename = path.basename(saved.path);
+
+    const imageUrl = `/api/v1/boards/${boardId}/images/${filename}`;
+    return reply.status(201).send({ url: imageUrl });
+  });
+
 };

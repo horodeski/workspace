@@ -13,6 +13,7 @@ import authPlugin from './modules/auth/auth.plugin.js';
 import activitiesPlugin from './modules/activities/activities.plugin.js';
 import reviewsPlugin from './modules/reviews/reviews.plugin.js';
 import boardsPlugin from './modules/boards/boards.plugin.js';
+import { boardImagesRoutes } from './modules/boards/boards-images.routes.js';
 import supportEntriesPlugin from './modules/support-entries/support-entries.plugin.js';
 import syncPlugin from './modules/sync/sync.plugin.js';
 import { attachmentDownloadRoutes } from './modules/activities/attachments.routes.js';
@@ -153,6 +154,9 @@ export async function buildApp(options?: AppOptions): Promise<FastifyInstance> {
 
   // Boards routes (CRUD boards, items, position/size, batch)
   await app.register(boardsPlugin);
+
+  // Board images (public, no auth — served for <img> tags)
+  await app.register(boardImagesRoutes, { prefix: '/api/v1/boards' });
 
   // Reviews routes (create, update, unlock, history, list)
   await app.register(reviewsPlugin);

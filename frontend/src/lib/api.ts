@@ -149,6 +149,46 @@ export class ApiError extends Error {
   }
 }
 
+async function uploadRequest<T>(url: string, formData: FormData): Promise<T> {
+  const headers: Record<string, string> = {};
+
+  if (accessToken) {
+    headers['Authorization'] = `Bearer ${accessToken}`;
+  }
+
+  let res = await fetch(`${BASE_URL}${url}`, {
+    method: 'POST',
+    headers,
+    body: formData,
+    credentials: 'include',
+  });
+
+  if (res.status === 401 && refreshToken) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      headers['Authorization'] = `Bearer ${accessToken}`;
+      res = await fetch(`${BASE_URL}${url}`, {
+        method: 'POST',
+        headers,
+        body: formData,
+        credentials: 'include',
+      });
+    } else {
+      clearTokens();
+      window.location.reload();
+      throw new ApiError(401, 'Session expired');
+    }
+  }
+
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, errorBody.message || 'Upload failed', errorBody);
+  }
+
+  if (res.status === 204) return undefined as T;
+  return res.json();
+}
+
 // Typed API helper functions
 export const api = {
   get: <T>(url: string) => request<T>(url, { method: 'GET' }),
@@ -159,4 +199,9 @@ export const api = {
   patch: <T>(url: string, body?: unknown) =>
     request<T>(url, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
   del: <T = void>(url: string) => request<T>(url, { method: 'DELETE' }),
+  upload: <T>(url: string, file: File | Blob, fieldName = 'file') => {
+    const formData = new FormData();
+    formData.append(fieldName, file);
+    return uploadRequest<T>(url, formData);
+  },
 };
