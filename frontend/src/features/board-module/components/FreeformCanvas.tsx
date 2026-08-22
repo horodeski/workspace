@@ -11,6 +11,9 @@ const ZOOM_STEP = 0.1;
 export interface FreeformCanvasProps {
   items: BoardItem[];
   emptyVariant: 'no-items' | 'no-filter-results';
+  selectedItemId?: string | null;
+  onSelect?: (id: string) => void;
+  onDeselect?: () => void;
   onEdit: (item: BoardItem) => void;
   onDelete: (id: string) => void;
   onAddItem?: () => void;
@@ -21,6 +24,9 @@ export interface FreeformCanvasProps {
 export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
   items,
   emptyVariant,
+  selectedItemId,
+  onSelect,
+  onDeselect,
   onEdit,
   onDelete,
   onAddItem,
@@ -103,7 +109,13 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
       const isMiddleClick = e.button === 1;
       const isSpacePan = e.button === 0 && spaceHeld.current;
 
-      if (!isMiddleClick && !isSpacePan) return;
+      if (!isMiddleClick && !isSpacePan) {
+        // Left click on canvas background deselects
+        if (e.button === 0 && e.target === e.currentTarget) {
+          onDeselect?.();
+        }
+        return;
+      }
 
       e.preventDefault();
       e.stopPropagation();
@@ -112,7 +124,7 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
       panOrigin.current = { x: pan.x, y: pan.y };
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     },
-    [pan]
+    [pan, onDeselect]
   );
 
   const handlePointerMove = useCallback(
@@ -172,6 +184,11 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
           willChange: 'transform',
         }}
         data-testid="freeform-canvas-inner"
+        onPointerDown={(e) => {
+          if (e.button === 0 && e.target === e.currentTarget) {
+            onDeselect?.();
+          }
+        }}
       >
         {items.map((item) => (
           <PostItCard
@@ -179,6 +196,8 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
             item={item}
             zIndex={zIndexMap[item.id] ?? 0}
             zoom={zoom}
+            isSelected={selectedItemId === item.id}
+            onSelect={onSelect}
             onEdit={onEdit}
             onDelete={onDelete}
             onBringToFront={handleBringToFront}

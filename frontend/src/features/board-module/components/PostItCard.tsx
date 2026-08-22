@@ -12,6 +12,8 @@ export interface PostItCardProps {
   item: BoardItem;
   zIndex: number;
   zoom?: number;
+  isSelected?: boolean;
+  onSelect?: (id: string) => void;
   onEdit: (item: BoardItem) => void;
   onDelete: (id: string) => void;
   onBringToFront: (id: string) => void;
@@ -37,6 +39,8 @@ export const PostItCard: React.FC<PostItCardProps> = ({
   item,
   zIndex,
   zoom = 1,
+  isSelected = false,
+  onSelect,
   onEdit,
   onDelete,
   onBringToFront,
@@ -83,7 +87,7 @@ export const PostItCard: React.FC<PostItCardProps> = ({
 
   const TypeIcon = TYPE_ICONS[item.type];
   const backgroundColor = TYPE_COLORS[item.type];
-  const showHandles = isHovered || isFocused;
+  const showHandles = isHovered || isFocused || isSelected;
 
   const ariaLabel = `${item.type} ${item.content.slice(0, 50)}`;
 
@@ -114,7 +118,7 @@ export const PostItCard: React.FC<PostItCardProps> = ({
       aria-roledescription="draggable item"
       aria-label={ariaLabel}
       tabIndex={0}
-      className="absolute select-none outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 touch-none"
+      className={`absolute select-none outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 touch-none ${isSelected ? 'ring-2 ring-blue-500 ring-offset-2' : ''}`}
       style={{
         left: renderedPosition.x,
         top: renderedPosition.y,
@@ -127,7 +131,9 @@ export const PostItCard: React.FC<PostItCardProps> = ({
         transform: isDragging ? 'scale(1.03)' : 'scale(1)',
         boxShadow: isDragging
           ? '0 8px 24px rgba(0,0,0,0.20)'
-          : '0 2px 8px rgba(0,0,0,0.10)',
+          : isSelected
+            ? '0 4px 16px rgba(59,130,246,0.25)'
+            : '0 2px 8px rgba(0,0,0,0.10)',
         transition: 'transform 0.15s ease, box-shadow 0.15s ease',
       }}
       onPointerEnter={() => setIsHovered(true)}
@@ -135,9 +141,19 @@ export const PostItCard: React.FC<PostItCardProps> = ({
       onFocus={() => setIsFocused(true)}
       onBlur={() => setIsFocused(false)}
       onPointerDown={handlePointerDown}
-      onKeyDown={handleKeyDown}
+      onKeyDown={(e) => {
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          onDelete(item.id);
+          return;
+        }
+        handleKeyDown(e);
+      }}
       onDoubleClick={() => onEdit(item)}
-      onClick={() => onBringToFront(item.id)}
+      onClick={() => {
+        onBringToFront(item.id);
+        onSelect?.(item.id);
+      }}
       data-testid={`postit-card-${item.id}`}
     >
       {/* Aria-live region for keyboard position announcements */}

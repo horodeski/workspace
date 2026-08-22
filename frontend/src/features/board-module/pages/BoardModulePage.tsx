@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,6 +12,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { ConfirmDeleteDialog } from '@/components/ConfirmDeleteDialog';
+import { api } from '@/lib/api';
 import { useBoardModuleStore } from '../hooks/useBoardModuleStore';
 import { BoardBar } from '../components/BoardBar';
 import { FilterBar } from '../components/FilterBar';
@@ -57,6 +58,7 @@ export const BoardModulePage: React.FC = () => {
   const [isRenaming, setIsRenaming] = useState(false);
   const [isDeletingBoard, setIsDeletingBoard] = useState(false);
   const [initialLoad, setInitialLoad] = useState(true);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const fetched = useRef(false);
 
   // Fetch boards on mount
@@ -65,6 +67,98 @@ export const BoardModulePage: React.FC = () => {
     fetched.current = true;
     fetchBoards().finally(() => setInitialLoad(false));
   }, [fetchBoards]);
+
+  // CTRL+V paste handler — creates note from text or image from clipboard file
+  const handlePaste = useCallback(
+    (e: ClipboardEvent) => {
+      // Skip if user is typing in an input/textarea/contenteditable
+      const target = e.target as HTMLElement;
+      if (
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+
+      if (!activeBoardId) return;
+
+      // Check for image in clipboard
+      const items = e.clipboardData?.items;
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.type.startsWith('image/')) {
+            e.preventDefault();
+            const blob = item.getAsFile();
+            if (!blob) return;
+
+            api.upload<{ url: string }>(`/boards/${activeBoardId}/upload`, blob)
+              .then(({ url }) => {
+                // Build absolute URL for the image (backend requires http(s)://)
+                const apiBase = import.meta.env.VITE_API_URL || window.location.origin;
+                const absoluteUrl = url.startsWith('http') ? url : `${apiBase}${url}`;
+                addItem(absoluteUrl, 'image');
+              })
+              .catch(() => {
+                // Silently fail — could show toast in future
+              });
+            return;
+          }
+        }
+      }
+
+      // Fallback: plain text paste
+      const text = e.clipboardData?.getData('text/plain')?.trim();
+      if (!text) return;
+
+      // Detect if text is an image URL
+      const isImageUrl = /^https?:\/\/.+\.(jpg|jpeg|png|gif|webp|svg)(\?.*)?$/i.test(text);
+
+      // Limit to max content length (5000 chars)
+      const content = text.slice(0, 5000);
+      addItem(content, isImageUrl ? 'image' : 'note');
+    },
+    [activeBoardId, addItem]
+  );
+
+  useEffect(() => {
+    document.addEventListener('paste', handlePaste);
+    return () => document.removeEventListener('paste', handlePaste);
+  }, [handlePaste]);
+
+  // Delete/Backspace shortcut — deletes selected item
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (!selectedItemId) return;
+
+      // Skip if user is typing in an input/textarea/contenteditable
+      const target = e.target as HTMLElement;
+      if (
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        setItemToDelete(selectedItemId);
+      }
+    },
+    [selectedItemId]
+  );
+
+  useEffect(() => {
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [handleKeyDown]);
+
+  // Clear selection when switching boards
+  useEffect(() => {
+    setSelectedItemId(null);
+  }, [activeBoardId]);
 
   const activeFilter = getActiveFilter();
 
@@ -220,6 +314,9 @@ export const BoardModulePage: React.FC = () => {
         <FreeformCanvas
           items={filteredItems}
           emptyVariant={emptyVariant}
+          selectedItemId={selectedItemId}
+          onSelect={setSelectedItemId}
+          onDeselect={() => setSelectedItemId(null)}
           onEdit={handleEditItem}
           onDelete={handleDeleteItem}
           onAddItem={handleAddItem}
