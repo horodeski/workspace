@@ -115,23 +115,49 @@ describe('useUnsavedChangesGuard', () => {
     expect(mockEvent.preventDefault).toHaveBeenCalled();
   });
 
-  it('calls proceed when user confirms navigation on blocked state', () => {
-    jest.spyOn(window, 'confirm').mockReturnValue(true);
+  it('reports isBlocked while a navigation waits for the user, without using window.confirm', () => {
+    const confirmSpy = jest.spyOn(window, 'confirm');
     mockBlocker.state = 'blocked';
 
-    renderHook(() => useUnsavedChangesGuard(true));
+    const { result } = renderHook(() => useUnsavedChangesGuard(true));
 
-    expect(mockProceed).toHaveBeenCalled();
-    (window.confirm as jest.Mock).mockRestore();
+    expect(result.current.isBlocked).toBe(true);
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 
-  it('calls reset when user cancels navigation on blocked state', () => {
-    jest.spyOn(window, 'confirm').mockReturnValue(false);
+  it('is not blocked when idle', () => {
+    const { result } = renderHook(() => useUnsavedChangesGuard(true));
+    expect(result.current.isBlocked).toBe(false);
+  });
+
+  it('proceed() lets the blocked navigation continue', () => {
     mockBlocker.state = 'blocked';
+    const { result } = renderHook(() => useUnsavedChangesGuard(true));
 
-    renderHook(() => useUnsavedChangesGuard(true));
+    result.current.proceed();
 
-    expect(mockReset).toHaveBeenCalled();
-    (window.confirm as jest.Mock).mockRestore();
+    expect(mockProceed).toHaveBeenCalledTimes(1);
+    expect(mockReset).not.toHaveBeenCalled();
+  });
+
+  it('cancel() keeps the user on the page', () => {
+    mockBlocker.state = 'blocked';
+    const { result } = renderHook(() => useUnsavedChangesGuard(true));
+
+    result.current.cancel();
+
+    expect(mockReset).toHaveBeenCalledTimes(1);
+    expect(mockProceed).not.toHaveBeenCalled();
+  });
+
+  it('proceed() and cancel() do nothing when no navigation is blocked', () => {
+    const { result } = renderHook(() => useUnsavedChangesGuard(true));
+
+    result.current.proceed();
+    result.current.cancel();
+
+    expect(mockProceed).not.toHaveBeenCalled();
+    expect(mockReset).not.toHaveBeenCalled();
   });
 });

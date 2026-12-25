@@ -1,9 +1,9 @@
 import { createContext } from 'react';
+import type { SessionUser } from './authStorage';
 
 export interface AuthContextValue {
+  user: SessionUser | null;
   logout: () => void;
-  user: { name: string; avatarUrl: string | null } | null;
-  refreshUser: () => Promise<void>;
 }
 
-export const AuthContext = createContext<AuthContextValue>({ logout: () => {}, user: null, refreshUser: async () => {} });
+export const AuthContext = createContext<AuthContextValue>({ user: null, logout: () => {} });

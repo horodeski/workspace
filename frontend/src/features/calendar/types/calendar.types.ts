@@ -1,13 +1,5 @@
 import { z } from 'zod';
 
-export type EventStatus = 'pending' | 'in-progress' | 'completed';
-
-export type EventCategory = 'work' | 'personal' | 'health' | 'meeting' | 'other';
-
-export type ViewMode = 'day' | 'week' | 'month';
-
-// --- Activity types ---
-
 export type RecurrenceType = 'none' | 'weekday' | 'daily' | 'weekly' | 'monthly';
 
 export type PriorityType = 'low' | 'medium' | 'high' | 'urgent';
@@ -15,80 +7,66 @@ export type PriorityType = 'low' | 'medium' | 'high' | 'urgent';
 export interface ActivityAttachment {
   id: string;
   name: string;
-  url: string; // object URL or data URL
-  type: string; // MIME type
+  mimeType: string;
   size: number; // bytes
+  createdAt: string;
 }
 
+/** One occurrence of an activity on a given day (recurring activities are expanded by the backend). */
 export interface Activity {
   id: string;
   title: string;
-  description: string; // rich text HTML
+  description: string; // sanitized rich text HTML
+  /** Date the activity (or its recurrence series) starts on, YYYY-MM-DD. */
+  date: string;
+  /** The day this occurrence falls on, YYYY-MM-DD. Use this — not `date` — for anything day-specific. */
+  instanceDate: string;
+  isRecurrenceInstance: boolean;
   completed: boolean;
-  date: string; // ISO 8601 date (YYYY-MM-DD)
   startTime: string | null; // HH:mm or null (all-day)
-  duration: number | null; // duration in minutes, or null
+  duration: number | null; // minutes
   recurrence: RecurrenceType;
-  priority: PriorityType | null; // optional
+  priority: PriorityType | null;
   attachments: ActivityAttachment[];
-  createdAt: string; // ISO 8601
-  updatedAt: string; // ISO 8601
-  // Backend-expanded fields
-  isRecurrenceInstance?: boolean;
-  instanceDate?: string; // YYYY-MM-DD for recurrence instances
-  completedOnDate?: string | null; // date when completed (for recurrence instances)
+  createdAt: string;
+  updatedAt: string;
 }
 
-export const activitySchema = z.object({
+/** Wire format of GET /activities (see backend ExpandedActivityResponse). */
+export interface ActivityDto extends Omit<Activity, 'completed' | 'attachments'> {
+  completedOnDate: boolean;
+  attachments?: {
+    id: string;
+    name: string;
+    mimeType: string;
+    size: number;
+    createdAt: string;
+  }[];
+}
+
+export const activityFormSchema = z.object({
   title: z
     .string()
+    .trim()
     .min(1, 'O título é obrigatório')
-    .max(200, 'O título deve ter no máximo 200 caracteres')
-    .refine((val) => val.trim().length > 0, 'O título não pode conter apenas espaços'),
-  description: z.string().default(''),
+    .max(200, 'O título deve ter no máximo 200 caracteres'),
+  description: z.string().max(5000, 'As notas devem ter no máximo 5000 caracteres'),
   date: z.string().min(1, 'A data é obrigatória'),
-  startTime: z.string().nullable().default(null),
-  duration: z.number().nullable().default(null),
-  recurrence: z.enum(['none', 'weekday', 'daily', 'weekly', 'monthly']).default('weekday'),
-  priority: z.enum(['low', 'medium', 'high', 'urgent']).nullable().default(null),
+  startTime: z.string(),
+  duration: z.number().nullable(),
+  recurrence: z.enum(['none', 'weekday', 'daily', 'weekly', 'monthly']),
+  priority: z.enum(['low', 'medium', 'high', 'urgent']).nullable(),
 });
 
-export type ActivityFormData = z.infer<typeof activitySchema>;
+export type ActivityFormValues = z.infer<typeof activityFormSchema>;
 
-export interface CalendarEventType {
-  id: string;
+/** Payload accepted by POST /activities and PUT /activities/:id. */
+export interface ActivityPayload {
   title: string;
   description: string;
-  startTime: string; // ISO 8601
-  endTime: string; // ISO 8601
-  category: EventCategory;
-  color: string; // Hex color
-  status: EventStatus;
-  createdAt: string; // ISO 8601
-  updatedAt: string; // ISO 8601
+  date: string;
+  startTime: string | null;
+  duration: number | null;
+  recurrence: RecurrenceType;
+  priority: PriorityType | null;
 }
-
-export interface CalendarState {
-  selectedDate: Date;
-  viewMode: ViewMode;
-  isExpanded: boolean;
-  selectedEvent: CalendarEventType | null;
-  isDrawerOpen: boolean;
-  events: CalendarEventType[];
-}
-
-export const calendarEventSchema = z.object({
-  title: z
-    .string()
-    .min(1, 'O título é obrigatório')
-    .max(100, 'O título deve ter no máximo 100 caracteres')
-    .refine((val) => val.trim().length > 0, 'O título não pode conter apenas espaços'),
-  description: z.string().max(500, 'A descrição deve ter no máximo 500 caracteres').default(''),
-  startTime: z.string().datetime(),
-  endTime: z.string().datetime(),
-  category: z.enum(['work', 'personal', 'health', 'meeting', 'other']),
-  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Cor inválida'),
-  status: z.enum(['pending', 'in-progress', 'completed']),
-});
-
-export type CalendarEventFormData = z.infer<typeof calendarEventSchema>;

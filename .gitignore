@@ -59,3 +59,8 @@ coverage/
 
 # Logs
 *.log
+
+# Local env / tooling caches
+.env.development
+frontend/.vite/
+.vite/

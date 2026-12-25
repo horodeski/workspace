@@ -16,165 +16,103 @@ interface UseDragInteractionReturn {
   handlePointerDown: (e: React.PointerEvent) => void;
 }
 
-export function useDragInteraction(
-  options: UseDragInteractionOptions
-): UseDragInteractionReturn {
-  const { itemId, initialPosition, canvasSize, cardSize, zoom = 1, onDragEnd, onBringToFront } =
-    options;
+export function useDragInteraction(options: UseDragInteractionOptions): UseDragInteractionReturn {
+  const { initialPosition } = options;
 
   const [isDragging, setIsDragging] = useState(false);
   const [currentPosition, setCurrentPosition] = useState(initialPosition);
 
-  // Use refs for all mutable state that event listeners need access to
-  const startPointerRef = useRef({ x: 0, y: 0 });
-  const startPositionRef = useRef(initialPosition);
-  const elementRef = useRef<HTMLElement | null>(null);
+  // Latest props/state for the DOM listeners of a gesture in progress.
+  const latest = useRef(options);
+  latest.current = options;
+  const currentPositionRef = useRef(currentPosition);
+  currentPositionRef.current = currentPosition;
+
   const isDraggingRef = useRef(false);
+  const gesture = useRef<AbortController | null>(null);
 
-  // Keep latest callback refs to avoid stale closures in DOM event listeners
-  const onDragEndRef = useRef(onDragEnd);
-  onDragEndRef.current = onDragEnd;
-
-  const canvasSizeRef = useRef(canvasSize);
-  canvasSizeRef.current = canvasSize;
-
-  const cardSizeRef = useRef(cardSize);
-  cardSizeRef.current = cardSize;
-
-  const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
-
-  const itemIdRef = useRef(itemId);
-  itemIdRef.current = itemId;
-
-  // Keep currentPosition in sync when initialPosition changes externally
-  const prevInitialPositionRef = useRef(initialPosition);
+  // Follow external position changes (server update, rollback) unless mid-drag.
+  const prevInitialPosition = useRef(initialPosition);
   useEffect(() => {
-    if (
-      prevInitialPositionRef.current.x !== initialPosition.x ||
-      prevInitialPositionRef.current.y !== initialPosition.y
-    ) {
-      if (!isDraggingRef.current) {
-        setCurrentPosition(initialPosition);
-      }
-      prevInitialPositionRef.current = initialPosition;
+    const prev = prevInitialPosition.current;
+    if (prev.x !== initialPosition.x || prev.y !== initialPosition.y) {
+      if (!isDraggingRef.current) setCurrentPosition(initialPosition);
+      prevInitialPosition.current = initialPosition;
     }
   }, [initialPosition]);
 
-  const clamp = useCallback(
-    (pos: { x: number; y: number }) => ({
-      x: Math.max(0, Math.min(pos.x, canvasSizeRef.current.width - cardSizeRef.current.width)),
-      y: Math.max(0, Math.min(pos.y, canvasSizeRef.current.height - cardSizeRef.current.height)),
-    }),
-    []
-  );
+  // Abort a gesture that is still running when the card unmounts.
+  useEffect(() => () => gesture.current?.abort(), []);
 
-  // Stable event handlers that use refs — never recreated
-  const handlePointerMove = useCallback(
-    (e: PointerEvent) => {
-      if (!isDraggingRef.current) return;
+  const handlePointerDown = useCallback((e: React.PointerEvent) => {
+    if (e.button !== 0) return; // primary button / touch only
 
-      const deltaX = (e.clientX - startPointerRef.current.x) / zoomRef.current;
-      const deltaY = (e.clientY - startPointerRef.current.y) / zoomRef.current;
+    e.preventDefault();
+    e.stopPropagation();
 
-      const newPosition = {
-        x: startPositionRef.current.x + deltaX,
-        y: startPositionRef.current.y + deltaY,
+    const element = e.currentTarget as HTMLElement;
+    const pointerId = e.pointerId;
+    const startPointer = { x: e.clientX, y: e.clientY };
+    const startPosition = { ...currentPositionRef.current };
+
+    const positionAt = (event: PointerEvent) => {
+      const { canvasSize, cardSize, zoom = 1 } = latest.current;
+      const x = startPosition.x + (event.clientX - startPointer.x) / zoom;
+      const y = startPosition.y + (event.clientY - startPointer.y) / zoom;
+      return {
+        x: Math.max(0, Math.min(x, canvasSize.width - cardSize.width)),
+        y: Math.max(0, Math.min(y, canvasSize.height - cardSize.height)),
       };
+    };
 
-      const clamped = clamp(newPosition);
-      setCurrentPosition(clamped);
-    },
-    [clamp]
-  );
+    // One controller per gesture: aborting removes all three listeners at once.
+    gesture.current?.abort();
+    const controller = new AbortController();
+    gesture.current = controller;
+    const { signal } = controller;
 
-  const handlePointerUp = useCallback(
-    (e: PointerEvent) => {
-      if (!isDraggingRef.current) return;
-
-      if (elementRef.current) {
-        try {
-          elementRef.current.releasePointerCapture(e.pointerId);
-        } catch {
-          // Already released
-        }
-        elementRef.current.removeEventListener('pointermove', handlePointerMove);
-        elementRef.current.removeEventListener('pointerup', handlePointerUp);
+    const finish = () => {
+      try {
+        element.releasePointerCapture(pointerId);
+      } catch {
+        // Already released
       }
-
+      controller.abort();
       isDraggingRef.current = false;
       setIsDragging(false);
-
-      // Compute final position
-      const deltaX = (e.clientX - startPointerRef.current.x) / zoomRef.current;
-      const deltaY = (e.clientY - startPointerRef.current.y) / zoomRef.current;
-      const finalPosition = clamp({
-        x: startPositionRef.current.x + deltaX,
-        y: startPositionRef.current.y + deltaY,
-      });
-
-      setCurrentPosition(finalPosition);
-
-      // Only notify if position actually changed (avoid request on simple click)
-      const startPos = startPositionRef.current;
-      if (finalPosition.x !== startPos.x || finalPosition.y !== startPos.y) {
-        onDragEndRef.current(itemIdRef.current, finalPosition);
-      }
-    },
-    [clamp, handlePointerMove]
-  );
-
-  // Track current position in a ref so handlePointerDown always has the latest
-  const currentPositionRef = useRef(initialPosition);
-  useEffect(() => {
-    currentPositionRef.current = currentPosition;
-  });
-
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent) => {
-      // Only respond to primary button (left click / touch)
-      if (e.button !== 0) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      const element = e.currentTarget as HTMLElement;
-      elementRef.current = element;
-
-      // Record start positions using the latest current position from ref
-      startPointerRef.current = { x: e.clientX, y: e.clientY };
-      startPositionRef.current = { ...currentPositionRef.current };
-
-      // Capture pointer on the element for reliable tracking
-      element.setPointerCapture(e.pointerId);
-
-      // Set dragging state
-      isDraggingRef.current = true;
-      setIsDragging(true);
-
-      // Bring card to front
-      onBringToFront(itemId);
-
-      // Attach listeners on the element (pointer capture routes events to it)
-      element.addEventListener('pointermove', handlePointerMove);
-      element.addEventListener('pointerup', handlePointerUp);
-    },
-    [itemId, onBringToFront, handlePointerMove, handlePointerUp]
-  );
-
-  // Cleanup listeners on unmount
-  useEffect(() => {
-    return () => {
-      if (elementRef.current) {
-        elementRef.current.removeEventListener('pointermove', handlePointerMove);
-        elementRef.current.removeEventListener('pointerup', handlePointerUp);
-      }
     };
-  }, [handlePointerMove, handlePointerUp]);
 
-  return {
-    isDragging,
-    currentPosition,
-    handlePointerDown,
-  };
+    element.setPointerCapture(pointerId);
+    isDraggingRef.current = true;
+    setIsDragging(true);
+    latest.current.onBringToFront(latest.current.itemId);
+
+    element.addEventListener('pointermove', (event) => setCurrentPosition(positionAt(event)), { signal });
+
+    element.addEventListener(
+      'pointerup',
+      (event) => {
+        finish();
+        const final = positionAt(event);
+        setCurrentPosition(final);
+        // A plain click (no movement) must not trigger a request.
+        if (final.x !== startPosition.x || final.y !== startPosition.y) {
+          latest.current.onDragEnd(latest.current.itemId, final);
+        }
+      },
+      { signal },
+    );
+
+    // The browser can cancel a gesture (touch scroll takeover, focus loss): snap back.
+    element.addEventListener(
+      'pointercancel',
+      () => {
+        finish();
+        setCurrentPosition(startPosition);
+      },
+      { signal },
+    );
+  }, []);
+
+  return { isDragging, currentPosition, handlePointerDown };
 }

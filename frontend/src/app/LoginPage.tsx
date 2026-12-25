@@ -1,18 +1,33 @@
-import { useState, useRef } from 'react';
-import { Input } from '../components/Input';
-import { Button } from '../components/Button';
-import { api, setTokens, getAccessToken } from '../lib/api';
+import { useEffect, useRef, useState } from 'react';
 import { User } from 'lucide-react';
+import { Input } from '@/components/Input';
+import { Button } from '@/components/ui/button';
+import { ApiError, api, setTokens } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
+import type { SessionUser } from './authStorage';
 
 interface AuthResponse {
   accessToken: string;
   refreshToken: string;
   emailVerified?: boolean;
-  user?: { name: string; avatarUrl: string | null };
+  user?: SessionUser;
+}
+
+export interface LoginResult {
+  emailVerified: boolean;
+  user: SessionUser | null;
 }
 
 interface LoginPageProps {
-  onSuccess: (verified?: boolean, user?: { name: string; avatarUrl: string | null }) => void;
+  onSuccess: (result: LoginResult) => void;
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 409) return 'Email já cadastrado.';
+    if (error.status === 401) return 'Email ou senha incorretos.';
+  }
+  return getErrorMessage(error, 'Erro ao processar requisição.');
 }
 
 export function LoginPage({ onSuccess }: LoginPageProps) {
@@ -26,12 +41,18 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   const [isLoading, setIsLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Release the preview blob whenever it is replaced or the page unmounts.
+  useEffect(() => {
+    return () => {
+      if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+    };
+  }, [avatarPreview]);
+
   function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setAvatarFile(file);
-    const url = URL.createObjectURL(file);
-    setAvatarPreview(url);
+    setAvatarPreview(URL.createObjectURL(file));
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -39,67 +60,27 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
     setError('');
     setIsLoading(true);
 
-    async function uploadAvatar(file: File) {
-      const formData = new FormData();
-      formData.append('file', file);
-      const baseUrl = import.meta.env.VITE_API_URL
-        ? `${import.meta.env.VITE_API_URL}/api/v1`
-        : '/api/v1';
-      try {
-        await fetch(`${baseUrl}/auth/avatar`, {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${getAccessToken()}` },
-          body: formData,
-          credentials: 'include',
-        });
-      } catch (error) {
-        console.error('Failed to upload avatar:', error);
-      }
-    }
-
     try {
-      const endpoint = isRegister ? '/auth/register' : '/auth/login';
-      const body = isRegister ? { name, email, password } : { email, password };
-      const data = await api.post<AuthResponse>(endpoint, body);
+      if (isRegister) {
+        await api.post('/auth/register', { name, email, password });
+      }
 
-      if (data.accessToken && data.refreshToken) {
-        setTokens(data.accessToken, data.refreshToken);
-        // Upload avatar after login if provided
-        if (avatarFile) {
-          await uploadAvatar(avatarFile);
-          // Fetch updated profile so avatar URL is available
-          const profile = await api.get<{ name: string; avatarUrl: string | null }>('/auth/me');
-          onSuccess(data.emailVerified, profile);
-        } else {
-          onSuccess(data.emailVerified, data.user);
-        }
-      } else if (isRegister) {
-        // Register succeeded but may not return tokens — try login
-        const loginData = await api.post<AuthResponse>('/auth/login', { email, password });
-        setTokens(loginData.accessToken, loginData.refreshToken);
-        if (avatarFile) {
-          await uploadAvatar(avatarFile);
-          const profile = await api.get<{ name: string; avatarUrl: string | null }>('/auth/me');
-          onSuccess(loginData.emailVerified, profile);
-        } else {
-          onSuccess(loginData.emailVerified, loginData.user);
+      const session = await api.post<AuthResponse>('/auth/login', { email, password });
+      setTokens(session.accessToken, session.refreshToken);
+
+      let user = session.user ?? null;
+      if (isRegister && avatarFile) {
+        try {
+          await api.upload('/auth/avatar', avatarFile);
+          user = await api.get<SessionUser>('/auth/me');
+        } catch {
+          // The account exists; a failed avatar upload must not block sign-in.
         }
       }
-    } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'status' in err) {
-        const apiErr = err as { status: number; message: string; body?: { details?: { message: string }[] } };
-        if (apiErr.status === 409) {
-          setError('Email já cadastrado.');
-        } else if (apiErr.status === 401) {
-          setError('Email ou senha incorretos.');
-        } else if (apiErr.status === 400 && apiErr.body?.details?.length) {
-          setError(apiErr.body.details.map((d) => d.message).join('. '));
-        } else {
-          setError(apiErr.message || 'Erro ao processar requisição.');
-        }
-      } else {
-        setError('Não foi possível conectar ao servidor.');
-      }
+
+      onSuccess({ emailVerified: session.emailVerified ?? false, user });
+    } catch (err) {
+      setError(describeError(err));
     } finally {
       setIsLoading(false);
     }

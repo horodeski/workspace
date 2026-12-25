@@ -1,157 +1,104 @@
-import {
-  startOfMonth,
-  startOfWeek,
-  addDays,
-  isSameMonth,
-  isSameDay,
-  isToday,
-  format,
-  parseISO,
-  startOfDay,
-  endOfDay,
-} from 'date-fns';
-import { useEffect } from 'react';
-import { CalendarEventType, PriorityType } from '../../types/calendar.types';
+import { useMemo } from 'react';
+import { addDays, format, isSameDay, isSameMonth, isToday } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+import { badgeVariants } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
+import { getMonthGridRange, useActivitiesForMonth } from '../../hooks/useActivities';
 import { useCalendarStore } from '../../hooks/useCalendarStore';
-import { Badge } from '@/components/ui/badge';
-
-interface CalendarMonthProps {
-  month: Date;
-  events: CalendarEventType[];
-}
+import type { Activity, PriorityType } from '../../types/calendar.types';
 
 const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const MAX_CHIPS_PER_DAY = 2;
 
-function getPriorityBadgeVariant(priority: PriorityType | null, completed: boolean): 'success' | 'secondary' | 'warning' | 'destructive' | 'default' {
+function chipVariant(priority: PriorityType | null, completed: boolean) {
   if (completed) return 'success';
-  if (!priority) return 'secondary';
-  switch (priority) {
-    case 'urgent': return 'destructive';
-    case 'high': return 'warning';
-    case 'medium': return 'secondary';
-    case 'low': return 'default';
-  }
+  if (priority === 'urgent') return 'destructive';
+  if (priority === 'high') return 'warning';
+  if (priority === 'low') return 'default';
+  return 'secondary';
 }
 
-export function CalendarMonth({ month, events }: CalendarMonthProps) {
+export function CalendarMonth() {
   const selectedDate = useCalendarStore((state) => state.selectedDate);
   const setSelectedDate = useCalendarStore((state) => state.setSelectedDate);
-  const monthActivities = useCalendarStore((state) => state.monthActivities);
-  const fetchActivitiesForMonth = useCalendarStore((state) => state.fetchActivitiesForMonth);
+  const { data: monthActivities = [] } = useActivitiesForMonth(selectedDate);
 
-  // Fetch activities for the entire month for calendar badges
-  useEffect(() => {
-    if (fetchActivitiesForMonth) {
-      fetchActivitiesForMonth(month);
+  const activitiesByDay = useMemo(() => {
+    const map = new Map<string, Activity[]>();
+    for (const activity of monthActivities) {
+      const list = map.get(activity.instanceDate);
+      if (list) list.push(activity);
+      else map.set(activity.instanceDate, [activity]);
     }
-  }, [month, fetchActivitiesForMonth]);
+    return map;
+  }, [monthActivities]);
 
-  // Generate 42 cells (6 weeks × 7 days)
-  const monthStart = startOfMonth(month);
-  const gridStart = startOfWeek(monthStart, { weekStartsOn: 1 });
-  const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
-
-  const getEventsForDay = (day: Date): CalendarEventType[] => {
-    const dayStart = startOfDay(day);
-    const dayEnd = endOfDay(day);
-    return events.filter((event) => {
-      const eventStart = parseISO(event.startTime);
-      const eventEnd = parseISO(event.endTime);
-      return eventStart <= dayEnd && eventEnd >= dayStart;
-    });
-  };
-
-  const getActivitiesForDay = (day: Date) => {
-    const dateStr = format(day, 'yyyy-MM-dd');
-    return monthActivities.filter((a) => {
-      const actDate = a.instanceDate || a.date;
-      return actDate === dateStr;
-    });
-  };
-
-  const handleDayClick = (day: Date) => {
-    setSelectedDate(day);
-  };
+  // 42 cells (6 weeks × 7 days), Monday-first.
+  const { start } = getMonthGridRange(selectedDate);
+  const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
 
   return (
-    <div className="flex flex-col h-full p-4">
-      {/* Weekday headers */}
-      <div className="grid grid-cols-7 mb-2">
+    <div className="flex h-full flex-col p-4">
+      <div className="mb-2 grid grid-cols-7" aria-hidden="true">
         {WEEKDAYS.map((day) => (
-          <div
-            key={day}
-            className="text-center text-xs text-zinc-500 font-medium py-1"
-          >
+          <div key={day} className="py-1 text-center text-xs font-medium text-muted-foreground">
             {day}
           </div>
         ))}
       </div>
 
-      {/* Day grid */}
-      <div className="grid grid-cols-7 flex-1 gap-px">
-        {cells.map((day, i) => {
-          const dayEvents = getEventsForDay(day);
-          const dayActivities = getActivitiesForDay(day);
-          const inCurrentMonth = isSameMonth(day, month);
-          const today = isToday(day);
+      <div className="grid flex-1 grid-cols-7 gap-px">
+        {cells.map((day) => {
+          const key = format(day, 'yyyy-MM-dd');
+          const dayActivities = activitiesByDay.get(key) ?? [];
           const isSelected = isSameDay(day, selectedDate);
+          const today = isToday(day);
 
           return (
-            <div
-              key={i}
-              onClick={() => handleDayClick(day)}
-              className={`p-1 min-h-[4rem] border rounded cursor-pointer hover:bg-zinc-800/50 transition-colors overflow-hidden ${
-                !inCurrentMonth ? 'opacity-40' : ''
-              } ${isSelected ? 'bg-blue-500/15 border-blue-500/70 ring-1 ring-blue-500/30' : 'border-zinc-800'} ${today && !isSelected ? 'bg-blue-500/10 border-blue-500/50' : ''}`}
-            >
-              <span
-                className={`text-sm ${
-                  today ? 'text-blue-400 font-bold' : 'text-zinc-300'
-                }`}
-              >
-                {format(day, 'd')}
-              </span>
-
-              {/* Event indicators */}
-              {dayEvents.length > 0 && (
-                <div className="flex flex-wrap gap-0.5 mt-0.5">
-                  {dayEvents.slice(0, 2).map((event) => (
-                    <div
-                      key={event.id}
-                      className="w-2 h-2 rounded-full"
-                      style={{ backgroundColor: event.color }}
-                    />
-                  ))}
-                  {dayEvents.length > 2 && (
-                    <span className="text-[10px] text-zinc-500">
-                      +{dayEvents.length - 2}
-                    </span>
-                  )}
-                </div>
+            <button
+              key={key}
+              type="button"
+              onClick={() => setSelectedDate(day)}
+              aria-label={`${format(day, "d 'de' MMMM", { locale: ptBR })}${
+                dayActivities.length > 0 ? `, ${dayActivities.length} atividade(s)` : ''
+              }`}
+              aria-pressed={isSelected}
+              aria-current={today ? 'date' : undefined}
+              className={cn(
+                'flex min-h-[4rem] flex-col items-stretch overflow-hidden rounded border p-1 text-left transition-colors',
+                'hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                !isSameMonth(day, selectedDate) && 'opacity-40',
+                isSelected
+                  ? 'border-info/70 bg-info/15 ring-1 ring-info/30'
+                  : today
+                    ? 'border-info/50 bg-info/10'
+                    : 'border-border',
               )}
+            >
+              <span className={cn('text-sm', today ? 'font-bold text-info' : 'text-foreground')}>{format(day, 'd')}</span>
 
-              {/* Activity badges */}
               {dayActivities.length > 0 && (
-                <div className="flex flex-col gap-0.5 mt-0.5">
-                  {dayActivities.slice(0, 2).map((activity) => (
-                    <Badge
+                <span className="mt-0.5 flex flex-col gap-0.5">
+                  {dayActivities.slice(0, MAX_CHIPS_PER_DAY).map((activity) => (
+                    <span
                       key={activity.id}
-                      variant={getPriorityBadgeVariant(activity.priority, activity.completed)}
-                      className={`text-[9px] px-1 py-0 truncate max-w-full block ${
-                        activity.completed ? 'line-through opacity-60' : ''
-                      }`}
+                      className={cn(
+                        badgeVariants({ variant: chipVariant(activity.priority, activity.completed) }),
+                        'block max-w-full truncate rounded px-1 py-0 text-[9px]',
+                        activity.completed && 'line-through opacity-60',
+                      )}
                     >
                       {activity.title}
-                    </Badge>
+                    </span>
                   ))}
-                  {dayActivities.length > 2 && (
-                    <span className="text-[10px] text-zinc-500 pl-0.5">
-                      +{dayActivities.length - 2}
+                  {dayActivities.length > MAX_CHIPS_PER_DAY && (
+                    <span className="pl-0.5 text-[10px] text-muted-foreground">
+                      +{dayActivities.length - MAX_CHIPS_PER_DAY}
                     </span>
                   )}
-                </div>
+                </span>
               )}
-            </div>
+            </button>
           );
         })}
       </div>

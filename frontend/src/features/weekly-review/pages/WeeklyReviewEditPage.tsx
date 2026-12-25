@@ -1,231 +1,146 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
-import { useParams, Navigate } from 'react-router-dom';
-import { useForm, Controller, type Resolver } from 'react-hook-form';
+import { useState } from 'react';
+import { Navigate, useParams } from 'react-router-dom';
+import { Controller, useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { startOfISOWeek, addDays } from 'date-fns';
-
-import { reviewFormSchema, stripHtml, type ReviewFormData, type Review } from '../types/review.types';
-import { useReviewStore } from '../hooks/useReviewStore';
-import { getISOWeekData, formatWeekRange } from '../services/weekCalculation';
-import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
-import { ReviewHeader } from '../components/ReviewHeader';
-import { ReflectionField } from '../components/ReflectionField';
-import { SaveButton } from '../components/SaveButton';
+import { addDays, format, startOfISOWeek } from 'date-fns';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { QueryError } from '@/components/QueryError';
+import { PageLoading } from '@/components/Spinner';
+import { getErrorMessage } from '@/lib/errors';
+import type { WeekRange } from '../api/reviews';
 import { LockedBanner } from '../components/LockedBanner';
+import { ReflectionField } from '../components/ReflectionField';
+import { ReviewHeader } from '../components/ReviewHeader';
+import { SaveButton } from '../components/SaveButton';
+import { useReview, useSaveReview, useUnlockReview } from '../hooks/useReviews';
+import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
+import { formatWeekRange, getISOWeekData } from '../services/weekCalculation';
+import { reviewFormSchema, type Review, type ReviewFormData } from '../types/review.types';
 
 const REFLECTION_FIELDS = [
+  { name: 'learning', emoji: '💡', label: 'Aprendizados', placeholder: 'O que você aprendeu esta semana?' },
+  { name: 'decisions', emoji: '⚖️', label: 'Decisões', placeholder: 'Qual decisão exigiu mais análise?' },
   {
-    name: 'learning' as const,
-    emoji: '💡',
-    label: 'Aprendizados',
-    placeholder: 'O que você aprendeu esta semana?',
-  },
-  {
-    name: 'decisions' as const,
-    emoji: '⚖️',
-    label: 'Decisões',
-    placeholder: 'Qual decisão exigiu mais análise?',
-  },
-  {
-    name: 'resolvedProblems' as const,
+    name: 'resolvedProblems',
     emoji: '🧹',
     label: 'Problemas resolvidos',
     placeholder: 'Que problema você conseguiu eliminar ou reduzir?',
   },
   {
-    name: 'timeWaste' as const,
+    name: 'timeWaste',
     emoji: '⏳',
     label: 'Tempo',
     placeholder: 'Em que atividade você investiu tempo que poderia ter sido melhor aproveitado?',
   },
-  {
-    name: 'nextWeekFocus' as const,
-    emoji: '🎯',
-    label: 'Próxima semana',
-    placeholder: 'Qual será seu principal foco na próxima semana?',
-  },
+  { name: 'nextWeekFocus', emoji: '🎯', label: 'Próxima semana', placeholder: 'Qual será seu principal foco na próxima semana?' },
 ] as const;
 
-/**
- * Constructs a Date from an ISO week-year and week number.
- * Returns a date that falls within the specified ISO week.
- */
+/** A date inside the given ISO week (January 4th is always in ISO week 1). */
 function dateFromISOWeek(year: number, week: number): Date {
-  // January 4 is always in ISO week 1 of its year
-  const jan4 = new Date(year, 0, 4);
-  const startOfWeek1 = startOfISOWeek(jan4);
-  // Add (week - 1) * 7 days to get to the desired week
-  return addDays(startOfWeek1, (week - 1) * 7);
+  return addDays(startOfISOWeek(new Date(year, 0, 4)), (week - 1) * 7);
 }
 
-export const WeeklyReviewEditPage: React.FC = () => {
+function parseWeekParams(year?: string, week?: string): { year: number; week: number } | null {
+  const y = Number(year);
+  const w = Number(week);
+  if (!Number.isInteger(y) || !Number.isInteger(w) || y < 1000 || y > 9999 || w < 1 || w > 53) return null;
+  return { year: y, week: w };
+}
+
+export function WeeklyReviewEditPage() {
   const params = useParams<{ year: string; week: string }>();
-  const { saveReview, getReviewByWeek, unlockReview } = useReviewStore();
+  const parsed = parseWeekParams(params.year, params.week);
 
-  // Validate URL params
-  const yearNum = Number(params.year);
-  const weekNum = Number(params.week);
+  if (!parsed) return <Navigate to="/weekly-review" replace />;
 
-  const isValidParams =
-    Number.isInteger(yearNum) &&
-    Number.isInteger(weekNum) &&
-    weekNum >= 1 &&
-    weekNum <= 53 &&
-    !isNaN(yearNum);
+  // Keyed so navigating between weeks never carries state (or a locked flag) over.
+  return <WeekReview key={`${parsed.year}-${parsed.week}`} year={parsed.year} week={parsed.week} />;
+}
 
-  // Compute week data from the year+week params
-  const weekData = useMemo(() => {
-    if (!isValidParams) return null;
-    const refDate = dateFromISOWeek(yearNum, weekNum);
-    return getISOWeekData(refDate);
-  }, [yearNum, weekNum, isValidParams]);
+function WeekReview({ year, week }: { year: number; week: number }) {
+  const { data: review, isPending, isError, error, refetch } = useReview(year, week);
 
-  const dateRange = useMemo(() => {
-    if (!weekData) return '';
-    return formatWeekRange(weekData.startDate, weekData.endDate);
-  }, [weekData]);
+  if (isPending) return <PageLoading label="Carregando revisão..." />;
+  if (isError) return <QueryError error={error} onRetry={() => refetch()} />;
 
-  // Get existing review
-  const [existingReview, setExistingReview] = useState<Review | null>(null);
-  const [isLoadingReview, setIsLoadingReview] = useState(true);
-  const [isLocked, setIsLocked] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  return <ReviewForm year={year} week={week} review={review} />;
+}
+
+const EMPTY_VALUES: ReviewFormData = {
+  learning: '',
+  decisions: '',
+  resolvedProblems: '',
+  timeWaste: '',
+  nextWeekFocus: '',
+};
+
+function toFormValues(review: Review | null): ReviewFormData {
+  if (!review) return EMPTY_VALUES;
+  return {
+    learning: review.learning || '',
+    decisions: review.decisions || '',
+    resolvedProblems: review.resolvedProblems || '',
+    timeWaste: review.timeWaste || '',
+    nextWeekFocus: review.nextWeekFocus || '',
+  };
+}
+
+function ReviewForm({ year, week, review }: { year: number; week: number; review: Review | null }) {
+  const weekData = getISOWeekData(dateFromISOWeek(year, week));
+  const range: WeekRange = {
+    weekNumber: week,
+    year,
+    startDate: format(weekData.startDate, 'yyyy-MM-dd'),
+    endDate: format(weekData.endDate, 'yyyy-MM-dd'),
+  };
+
+  const saveReview = useSaveReview(range, review);
+  const unlockReview = useUnlockReview(year, week);
   const [showConfirmation, setShowConfirmation] = useState(false);
-  const [saveError, setSaveError] = useState<string | undefined>(undefined);
+  const [saveError, setSaveError] = useState<string | undefined>();
 
-  useEffect(() => {
-    if (!isValidParams) return;
-    let cancelled = false;
-    setIsLoadingReview(true);
-    getReviewByWeek(yearNum, weekNum).then((review) => {
-      if (!cancelled) {
-        if (review) {
-          setExistingReview(review);
-          setIsLocked(review.isLocked);
-        }
-        setIsLoadingReview(false);
-      }
-    });
-    return () => { cancelled = true; };
-  }, [yearNum, weekNum, isValidParams, getReviewByWeek]);
+  // The lock is server state: a new review starts unlocked; saving locks it.
+  const isLocked = review?.isLocked ?? false;
 
   const form = useForm<ReviewFormData>({
     resolver: zodResolver(reviewFormSchema) as Resolver<ReviewFormData>,
-    defaultValues: {
-      learning: '',
-      decisions: '',
-      resolvedProblems: '',
-      timeWaste: '',
-      nextWeekFocus: '',
-    },
+    defaultValues: toFormValues(review),
     mode: 'onChange',
   });
 
-  // Reset form when existing review is loaded
-  useEffect(() => {
-    if (existingReview) {
-      form.reset({
-        learning: existingReview.learning || '',
-        decisions: existingReview.decisions || '',
-        resolvedProblems: existingReview.resolvedProblems || '',
-        timeWaste: existingReview.timeWaste || '',
-        nextWeekFocus: existingReview.nextWeekFocus || '',
-      });
-    }
-  }, [existingReview, form]);
+  const guard = useUnsavedChangesGuard(form.formState.isDirty && !isLocked);
 
-  // Track real dirty state by comparing actual text content (not HTML structure)
-  const hasRealChanges = useCallback(() => {
-    const currentValues = form.getValues();
-    const defaults = form.formState.defaultValues as ReviewFormData | undefined;
-    if (!defaults) return false;
-
-    const fields: (keyof ReviewFormData)[] = ['learning', 'decisions', 'resolvedProblems', 'timeWaste', 'nextWeekFocus'];
-    return fields.some((field) => {
-      const currentText = stripHtml(currentValues[field] || '');
-      const defaultText = stripHtml((defaults[field] as string) || '');
-      return currentText !== defaultText;
-    });
-  }, [form]);
-
-  // Unsaved changes guard: active when form has real content changes and review is unlocked
-  const [isDirty, setIsDirty] = useState(false);
-
-  // Update dirty state whenever form values change
-  React.useEffect(() => {
-    const subscription = form.watch(() => {
-      setIsDirty(hasRealChanges());
-    });
-    return () => subscription.unsubscribe();
-  }, [form, hasRealChanges]);
-
-  useUnsavedChangesGuard(isDirty && !isLocked);
-
-  // Redirect if invalid params
-  if (!isValidParams || !weekData) {
-    return <Navigate to="/weekly-review" replace />;
-  }
-
-  if (isLoadingReview) {
-    return (
-      <div className="mx-auto w-full px-4 sm:max-w-[640px] lg:max-w-[720px] flex flex-col items-center justify-center h-full text-zinc-500 gap-3">
-        <div className="animate-spin h-6 w-6 border-2 border-zinc-400 border-t-transparent rounded-full" />
-        <span className="text-sm">Carregando revisão...</span>
-      </div>
-    );
-  }
-
-  const handleSave = async (data: ReviewFormData) => {
-    setIsSaving(true);
+  async function handleSave(data: ReviewFormData) {
     setSaveError(undefined);
     setShowConfirmation(false);
-
     try {
-      saveReview({
-        learning: data.learning,
-        decisions: data.decisions,
-        resolvedProblems: data.resolvedProblems,
-        timeWaste: data.timeWaste,
-        nextWeekFocus: data.nextWeekFocus,
-        weekNumber: weekNum,
-        year: yearNum,
-        startDate: weekData.startDate.toISOString(),
-        endDate: weekData.endDate.toISOString(),
-      });
-
+      await saveReview.mutateAsync(data);
+      form.reset(data); // saved values become the new baseline (clears "dirty")
       setShowConfirmation(true);
-      setIsLocked(true);
-      form.reset(data);
-    } catch {
-      setSaveError('Não foi possível salvar a revisão. Tente novamente.');
-    } finally {
-      setIsSaving(false);
+    } catch (err) {
+      setSaveError(getErrorMessage(err, 'Não foi possível salvar a revisão. Tente novamente.'));
     }
-  };
+  }
 
-  const handleUnlock = () => {
-    if (existingReview) {
-      unlockReview(existingReview.id);
-      setIsLocked(false);
-      setShowConfirmation(false);
+  async function handleUnlock() {
+    if (!review) return;
+    setShowConfirmation(false);
+    try {
+      await unlockReview.mutateAsync(review.id);
+    } catch (err) {
+      setSaveError(getErrorMessage(err, 'Não foi possível desbloquear a revisão.'));
     }
-  };
+  }
 
   return (
-    <div className="mx-auto w-full px-4 sm:max-w-[640px] lg:max-w-[720px] py-6">
-      <ReviewHeader weekNumber={weekNum} dateRange={dateRange} />
+    <div className="mx-auto w-full px-4 py-6 sm:max-w-[640px] lg:max-w-[720px]">
+      <ReviewHeader weekNumber={week} dateRange={formatWeekRange(weekData.startDate, weekData.endDate)} />
 
-      {isLocked && <LockedBanner onUnlock={handleUnlock} />}
+      {isLocked && <LockedBanner onUnlock={handleUnlock} isUnlocking={unlockReview.isPending} />}
 
-      <p className="text-sm text-muted-foreground mt-4 mb-6">
-        Reserve 5 minutos para refletir sobre sua semana.
-      </p>
+      <p className="mb-6 mt-4 text-sm text-muted-foreground">Reserve 5 minutos para refletir sobre sua semana.</p>
 
-      <form
-        onSubmit={form.handleSubmit(handleSave)}
-        noValidate
-        className="space-y-6"
-      >
+      <form onSubmit={form.handleSubmit(handleSave)} noValidate className="space-y-6">
         {REFLECTION_FIELDS.map((field) => (
           <Controller
             key={field.name}
@@ -233,7 +148,6 @@ export const WeeklyReviewEditPage: React.FC = () => {
             control={form.control}
             render={({ field: controllerField, fieldState }) => (
               <ReflectionField
-                key={`${field.name}-${existingReview?.id ?? 'new'}`}
                 id={`reflection-${field.name}`}
                 emoji={field.emoji}
                 label={field.label}
@@ -247,23 +161,31 @@ export const WeeklyReviewEditPage: React.FC = () => {
           />
         ))}
 
-        {form.formState.errors.root?.message && (
-          <p className="text-xs text-destructive" role="alert">
-            {form.formState.errors.root.message}
-          </p>
-        )}
-
         {!isLocked && (
           <SaveButton
             onSave={form.handleSubmit(handleSave)}
-            isSaving={isSaving}
+            isSaving={saveReview.isPending}
             showConfirmation={showConfirmation}
             error={saveError}
           />
         )}
+        {isLocked && saveError && (
+          <p className="text-sm text-destructive" role="alert">
+            {saveError}
+          </p>
+        )}
       </form>
+
+      <ConfirmDialog
+        open={guard.isBlocked}
+        onOpenChange={(open) => !open && guard.cancel()}
+        title="Sair sem salvar?"
+        description="Você tem alterações não salvas nesta revisão."
+        confirmLabel="Sair sem salvar"
+        cancelLabel="Continuar editando"
+        destructive
+        onConfirm={guard.proceed}
+      />
     </div>
   );
-};
-
-WeeklyReviewEditPage.displayName = 'WeeklyReviewEditPage';
+}

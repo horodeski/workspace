@@ -25,8 +25,8 @@ export const CurrentWeekCard: React.FC<CurrentWeekCardProps> = ({
           <span
             className={`inline-flex w-fit items-center rounded-full px-2 py-0.5 text-xs font-medium ${
               isLocked
-                ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
-                : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400'
+                ? 'bg-success/15 text-success'
+                : 'bg-warning/15 text-warning'
             }`}
           >
             {isLocked ? 'Concluída' : 'Em andamento'}

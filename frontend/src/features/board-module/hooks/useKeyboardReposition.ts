@@ -1,11 +1,5 @@
 import { useCallback, useState } from 'react';
-import {
-  KEYBOARD_MOVE_STEP,
-  MIN_CARD_WIDTH,
-  MAX_CARD_WIDTH,
-  MIN_CARD_HEIGHT,
-  MAX_CARD_HEIGHT,
-} from '../constants';
+import { KEYBOARD_MOVE_STEP, MIN_ITEM_WIDTH, MAX_ITEM_WIDTH, MIN_ITEM_HEIGHT, MAX_ITEM_HEIGHT } from '../constants';
 
 interface UseKeyboardRepositionOptions {
   itemId: string;
@@ -95,8 +89,8 @@ export function useKeyboardReposition(
         }
 
         // Clamp to size bounds
-        newWidth = Math.max(MIN_CARD_WIDTH, Math.min(newWidth, MAX_CARD_WIDTH));
-        newHeight = Math.max(MIN_CARD_HEIGHT, Math.min(newHeight, MAX_CARD_HEIGHT));
+        newWidth = Math.max(MIN_ITEM_WIDTH, Math.min(newWidth, MAX_ITEM_WIDTH));
+        newHeight = Math.max(MIN_ITEM_HEIGHT, Math.min(newHeight, MAX_ITEM_HEIGHT));
 
         onSizeChange(itemId, { width: newWidth, height: newHeight });
         setAnnouncement(`Size: ${newWidth} × ${newHeight}`);

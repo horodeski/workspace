@@ -1,27 +1,24 @@
-import React, { useState, useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../constants';
+import { usePanZoom } from '../hooks/usePanZoom';
+import type { BoardItem, BoardItemPosition, BoardItemSize } from '../types/board.types';
 import { EmptyState } from './EmptyState';
 import { PostItCard } from './PostItCard';
-import { CANVAS_WIDTH, CANVAS_HEIGHT } from '../constants';
-import type { BoardItem } from '../types/board.types';
-
-const MIN_ZOOM = 0.3;
-const MAX_ZOOM = 2;
-const ZOOM_STEP = 0.1;
 
 export interface FreeformCanvasProps {
   items: BoardItem[];
   emptyVariant: 'no-items' | 'no-filter-results';
-  selectedItemId?: string | null;
-  onSelect?: (id: string) => void;
-  onDeselect?: () => void;
+  selectedItemId: string | null;
+  onSelect: (id: string) => void;
+  onDeselect: () => void;
   onEdit: (item: BoardItem) => void;
   onDelete: (id: string) => void;
-  onAddItem?: () => void;
-  onUpdatePosition: (id: string, position: { x: number; y: number }) => void;
-  onUpdateSize: (id: string, size: { width: number; height: number }) => void;
+  onAddItem: () => void;
+  onMove: (id: string, position: BoardItemPosition) => void;
+  onResize: (id: string, size: BoardItemSize, position: BoardItemPosition) => void;
 }
 
-export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
+export function FreeformCanvas({
   items,
   emptyVariant,
   selectedItemId,
@@ -30,134 +27,23 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
   onEdit,
   onDelete,
   onAddItem,
-  onUpdatePosition,
-  onUpdateSize,
-}) => {
+  onMove,
+  onResize,
+}: FreeformCanvasProps) {
+  const { containerRef, view, isPanning, panHandlers, zoomBy, reset, zoomStep } = usePanZoom();
+
+  // Stacking order is session-only: the backend has no z-index field.
   const [zIndexMap, setZIndexMap] = useState<Record<string, number>>({});
-  const [highestZIndex, setHighestZIndex] = useState(0);
-
-  // Pan/zoom state
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
-  const [isPanning, setIsPanning] = useState(false);
-  const panStart = useRef({ x: 0, y: 0 });
-  const panOrigin = useRef({ x: 0, y: 0 });
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const handleBringToFront = useCallback(
-    (id: string) => {
-      const nextZ = highestZIndex + 1;
-      setHighestZIndex(nextZ);
-      setZIndexMap((prev) => ({ ...prev, [id]: nextZ }));
-    },
-    [highestZIndex]
-  );
-
-  // Wheel zoom - zoom toward cursor position
-  const handleWheel = useCallback(
-    (e: React.WheelEvent) => {
-      e.preventDefault();
-      const container = containerRef.current;
-      if (!container) return;
-
-      const rect = container.getBoundingClientRect();
-      // Cursor position relative to container
-      const cursorX = e.clientX - rect.left;
-      const cursorY = e.clientY - rect.top;
-
-      const direction = e.deltaY > 0 ? -1 : 1;
-      const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom + direction * ZOOM_STEP));
-
-      if (newZoom === zoom) return;
-
-      // Zoom toward cursor: adjust pan so point under cursor stays fixed
-      const scale = newZoom / zoom;
-      const newPanX = cursorX - scale * (cursorX - pan.x);
-      const newPanY = cursorY - scale * (cursorY - pan.y);
-
-      setZoom(newZoom);
-      setPan({ x: newPanX, y: newPanY });
-    },
-    [zoom, pan]
-  );
-
-  // Pan via middle-click drag or Space+left-click
-  const spaceHeld = useRef(false);
-
-  // Track space key for pan mode
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !e.repeat) {
-        spaceHeld.current = true;
-      }
-    };
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
-        spaceHeld.current = false;
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-    };
-  }, []);
-
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent) => {
-      const isMiddleClick = e.button === 1;
-      const isSpacePan = e.button === 0 && spaceHeld.current;
-
-      if (!isMiddleClick && !isSpacePan) {
-        // Left click on canvas background deselects
-        if (e.button === 0 && e.target === e.currentTarget) {
-          onDeselect?.();
-        }
-        return;
-      }
-
-      e.preventDefault();
-      e.stopPropagation();
-      setIsPanning(true);
-      panStart.current = { x: e.clientX, y: e.clientY };
-      panOrigin.current = { x: pan.x, y: pan.y };
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    },
-    [pan, onDeselect]
-  );
-
-  const handlePointerMove = useCallback(
-    (e: React.PointerEvent) => {
-      if (!isPanning) return;
-      const dx = e.clientX - panStart.current.x;
-      const dy = e.clientY - panStart.current.y;
-      setPan({ x: panOrigin.current.x + dx, y: panOrigin.current.y + dy });
-    },
-    [isPanning]
-  );
-
-  const handlePointerUp = useCallback(
-    (e: React.PointerEvent) => {
-      if (!isPanning) return;
-      setIsPanning(false);
-      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-    },
-    [isPanning]
-  );
-
-  // Reset view
-  const handleResetView = useCallback(() => {
-    setPan({ x: 0, y: 0 });
-    setZoom(1);
+  const topZIndex = useRef(0);
+  const bringToFront = useCallback((id: string) => {
+    topZIndex.current += 1;
+    const next = topZIndex.current;
+    setZIndexMap((prev) => ({ ...prev, [id]: next }));
   }, []);
 
   if (items.length === 0) {
     return (
-      <div
-        className="relative flex-1 overflow-hidden"
-        data-testid="freeform-canvas"
-      >
+      <div className="relative flex-1 overflow-hidden" data-testid="freeform-canvas">
         <EmptyState variant={emptyVariant} onAddItem={onAddItem} />
       </div>
     );
@@ -169,66 +55,65 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
       className="relative flex-1 overflow-hidden"
       style={{ cursor: isPanning ? 'grabbing' : 'default' }}
       data-testid="freeform-canvas"
-      onWheel={handleWheel}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
+      onPointerDown={(event) => {
+        if (panHandlers.onPointerDown(event)) return;
+        // Clicking empty canvas (the viewport or the board surface) clears the selection.
+        const target = event.target as HTMLElement;
+        if (event.button === 0 && (target === event.currentTarget || target.dataset.canvasSurface)) onDeselect();
+      }}
+      onPointerMove={panHandlers.onPointerMove}
+      onPointerUp={panHandlers.onPointerUp}
+      onPointerCancel={panHandlers.onPointerCancel}
     >
-      {/* Transformed canvas layer */}
       <div
         className="absolute origin-top-left"
         style={{
           width: CANVAS_WIDTH,
           height: CANVAS_HEIGHT,
-          transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
           willChange: 'transform',
         }}
+        data-canvas-surface="true"
         data-testid="freeform-canvas-inner"
-        onPointerDown={(e) => {
-          if (e.button === 0 && e.target === e.currentTarget) {
-            onDeselect?.();
-          }
-        }}
       >
         {items.map((item) => (
           <PostItCard
             key={item.id}
             item={item}
             zIndex={zIndexMap[item.id] ?? 0}
-            zoom={zoom}
+            zoom={view.zoom}
             isSelected={selectedItemId === item.id}
             onSelect={onSelect}
             onEdit={onEdit}
             onDelete={onDelete}
-            onBringToFront={handleBringToFront}
-            onUpdatePosition={onUpdatePosition}
-            onUpdateSize={onUpdateSize}
+            onBringToFront={bringToFront}
+            onMove={onMove}
+            onResize={onResize}
           />
         ))}
       </div>
 
-      {/* Zoom controls */}
-      <div className="absolute bottom-3 right-3 flex items-center gap-1 bg-background/80 backdrop-blur-sm border rounded-md px-1 py-0.5 shadow-sm z-50">
+      <div className="absolute bottom-3 right-3 z-50 flex items-center gap-1 rounded-md border bg-background/80 px-1 py-0.5 shadow-sm backdrop-blur-sm">
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.max(MIN_ZOOM, z - ZOOM_STEP))}
-          className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          onClick={() => zoomBy(-zoomStep)}
+          className="px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
           aria-label="Diminuir zoom"
         >
           −
         </button>
         <button
           type="button"
-          onClick={handleResetView}
-          className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors min-w-[3rem] text-center"
+          onClick={reset}
+          className="min-w-[3rem] px-2 py-1 text-center text-xs text-muted-foreground transition-colors hover:text-foreground"
           aria-label="Resetar visualização"
         >
-          {Math.round(zoom * 100)}%
+          {Math.round(view.zoom * 100)}%
         </button>
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z + ZOOM_STEP))}
-          className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          onClick={() => zoomBy(zoomStep)}
+          className="px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
           aria-label="Aumentar zoom"
         >
           +
@@ -236,6 +121,4 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
       </div>
     </div>
   );
-};
-
-FreeformCanvas.displayName = 'FreeformCanvas';
+}
