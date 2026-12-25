@@ -1,6 +1,10 @@
 import { supportEntriesRepository } from './support-entries.repository.js';
 import type { CreateSupportEntryInput, UpdateSupportEntryInput } from './support-entries.schemas.js';
-import type { SupportEntryRecord, SupportEntryWithAttachments } from './support-entries.repository.js';
+import type {
+  SupportEntryRecord,
+  SupportEntryWithAttachments,
+  SupportEntryWithPublicAttachments,
+} from './support-entries.repository.js';
 import { NotFoundError } from '../../shared/errors/index.js';
 import { eventBus } from '../../shared/event-bus/index.js';
 
@@ -26,7 +30,7 @@ async function create(userId: string, data: CreateSupportEntryInput): Promise<Su
   return supportEntriesRepository.create(userId, data);
 }
 
-async function listActive(userId: string): Promise<SupportEntryRecord[]> {
+async function listActive(userId: string): Promise<SupportEntryWithPublicAttachments[]> {
   return supportEntriesRepository.findActiveByUserId(userId);
 }
 
