@@ -1,4 +1,6 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { authMiddleware } from '../../shared/middleware/auth.middleware.js';
 import { prisma } from '../../shared/database/prisma.js';
 import {
@@ -15,6 +17,7 @@ const MAX_FILE_SIZE_MB = 5;
  * Support entry attachment routes:
  * - POST /api/v1/support-entries/:id/attachments — upload file (max 5MB)
  * - DELETE /api/v1/support-entries/:id/attachments/:attachmentId — delete file
+ * - GET /api/v1/support-entries/:id/attachments/:attachmentId/download — download file
  */
 export const supportEntryAttachmentsRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   app.addHook('preHandler', authMiddleware);
@@ -95,5 +98,39 @@ export const supportEntryAttachmentsRoutes: FastifyPluginAsync = async (app: Fas
     });
 
     return reply.status(204).send();
+  });
+
+  // GET /:id/attachments/:attachmentId/download — Download attachment file
+  app.get('/:id/attachments/:attachmentId/download', async (request, reply) => {
+    const { id, attachmentId } = request.params as { id: string; attachmentId: string };
+
+    // Verify support entry belongs to authenticated user
+    const entry = await prisma.supportEntry.findFirst({
+      where: { id, userId: request.userId, deletedAt: null },
+    });
+
+    if (!entry) {
+      throw new NotFoundError('Entrada de apoio');
+    }
+
+    const attachment = await prisma.supportEntryAttachment.findFirst({
+      where: { id: attachmentId, supportEntryId: id },
+    });
+
+    if (!attachment) {
+      throw new NotFoundError('Anexo');
+    }
+
+    try {
+      await stat(attachment.path);
+    } catch {
+      throw new NotFoundError('Arquivo');
+    }
+
+    reply.header('Content-Type', attachment.mimeType);
+    reply.header('Content-Disposition', `attachment; filename="${encodeURIComponent(attachment.name)}"`);
+    reply.header('Content-Length', attachment.size);
+
+    return reply.send(createReadStream(attachment.path));
   });
 };

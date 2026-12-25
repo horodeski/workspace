@@ -3,9 +3,10 @@ import { Button } from '@/components/ui/button';
 
 export interface LockedBannerProps {
   onUnlock: () => void;
+  isUnlocking?: boolean;
 }
 
-export const LockedBanner: React.FC<LockedBannerProps> = ({ onUnlock }) => {
+export const LockedBanner: React.FC<LockedBannerProps> = ({ onUnlock, isUnlocking = false }) => {
   return (
     <div className="rounded-lg border border-border bg-muted/50 p-4">
       <p className="text-sm font-bold text-foreground">Concluída.</p>
@@ -17,6 +18,7 @@ export const LockedBanner: React.FC<LockedBannerProps> = ({ onUnlock }) => {
         size="sm"
         className="mt-3"
         onClick={onUnlock}
+        isLoading={isUnlocking}
       >
         Desbloquear edição
       </Button>

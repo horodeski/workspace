@@ -6,7 +6,7 @@ App pessoal de produtividade e organização. Centraliza ferramentas de organiza
 
 | Camada | Tecnologias |
 |--------|-------------|
-| Frontend | React 18, TypeScript, Vite 8, Tailwind CSS, shadcn/ui, Zustand, React Router DOM v7, Tiptap, Framer Motion, React Hook Form, Zod |
+| Frontend | React 18, TypeScript, Vite 8, Tailwind CSS, shadcn/ui, TanStack Query, Zustand, React Router DOM v7, Tiptap, React Hook Form, Zod |
 | Backend | Fastify 5, TypeScript, Prisma ORM, PostgreSQL 16, JWT (access + refresh tokens), Zod, Resend (email) |
 | Infra | Docker, Docker Compose, GitHub Actions CI |
 | Testes | Jest (frontend), Vitest (backend) |
@@ -18,7 +18,7 @@ App pessoal de produtividade e organização. Centraliza ferramentas de organiza
 - **Quadros** — canvas freeform com post-its arrastáveis e redimensionáveis, múltiplos quadros por usuário
 - **Weekly Review** — revisão semanal com editor rich text (Tiptap), histórico por semana/ano, lock de reviews finalizadas
 - **Sync** — importação de dados do localStorage e operações offline
-- **Upload de arquivos** — avatar de perfil, anexos em atividades e cards de apoio (JPEG, PNG, WebP)
+- **Upload de arquivos** — avatar de perfil, anexos em atividades (JPEG, PNG, WebP, PDF, TXT — 10 MB) e cards de apoio (JPEG, PNG, WebP, PDF — 5 MB), com download autenticado
 
 ## Estrutura do Projeto
 
@@ -27,13 +27,14 @@ workspace/
 ├── frontend/          # SPA React (Vite)
 │   └── src/
 │       ├── app/           # Router, layout, providers
-│       ├── components/    # Componentes compartilhados + shadcn/ui
+│       ├── components/    # Componentes compartilhados + shadcn/ui + rich-text
 │       ├── features/      # Módulos por funcionalidade
 │       │   ├── calendar/      # Lembretes e calendário
 │       │   ├── routine/       # Card de apoio
 │       │   ├── board-module/  # Quadros (canvas, post-its)
 │       │   └── weekly-review/ # Revisão semanal
-│       └── lib/           # Utilitários
+│       ├── hooks/         # Hooks genéricos
+│       └── lib/           # Cliente da API, env, erros, sanitização
 ├── backend/           # API REST (Fastify)
 │   ├── src/
 │   │   ├── modules/       # Domínios (auth, activities, boards, reviews, support-entries, sync)

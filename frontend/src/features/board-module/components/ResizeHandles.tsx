@@ -77,7 +77,7 @@ export const ResizeHandles: React.FC<ResizeHandlesProps> = ({
         <div
           key={handle.position}
           data-handle={handle.position}
-          className={`absolute z-10 rounded-sm bg-blue-500 border border-white ${handle.className}`}
+          className={`absolute z-10 rounded-sm bg-info border border-white ${handle.className}`}
           style={{
             width: HANDLE_SIZE,
             height: HANDLE_SIZE,

@@ -19,13 +19,13 @@ export const SaveButton: React.FC<SaveButtonProps> = ({
       <Button
         variant="default"
         onClick={onSave}
-        disabled={isSaving}
+        isLoading={isSaving}
       >
         Salvar revisão
       </Button>
       {showConfirmation && (
         <p
-          className="text-sm text-green-600 dark:text-green-400"
+          className="text-sm text-success"
           aria-live="polite"
         >
           ✓ Weekly Review salva. Até a próxima semana.

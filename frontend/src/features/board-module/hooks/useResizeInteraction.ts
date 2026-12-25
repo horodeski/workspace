@@ -1,19 +1,13 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { HandlePosition } from '../components/ResizeHandles';
+import type { HandlePosition } from '../components/ResizeHandles';
 import type { BoardItemType } from '../types/board.types';
-import {
-  MIN_CARD_WIDTH,
-  MIN_CARD_HEIGHT,
-  MAX_CARD_WIDTH,
-  MAX_CARD_HEIGHT,
-} from '../constants';
+import { MIN_ITEM_WIDTH, MIN_ITEM_HEIGHT, MAX_ITEM_WIDTH, MAX_ITEM_HEIGHT } from '../constants';
 
 interface UseResizeInteractionOptions {
   itemId: string;
   itemType: BoardItemType;
   initialSize: { width: number; height: number };
   initialPosition: { x: number; y: number };
-  canvasSize: { width: number; height: number };
   zoom?: number;
   onResizeEnd: (
     id: string,
@@ -120,8 +114,8 @@ export function computeResizeFromDelta(
   }
 
   // Clamp size
-  const clampedWidth = clampValue(newWidth, MIN_CARD_WIDTH, MAX_CARD_WIDTH);
-  const clampedHeight = clampValue(newHeight, MIN_CARD_HEIGHT, MAX_CARD_HEIGHT);
+  const clampedWidth = clampValue(newWidth, MIN_ITEM_WIDTH, MAX_ITEM_WIDTH);
+  const clampedHeight = clampValue(newHeight, MIN_ITEM_HEIGHT, MAX_ITEM_HEIGHT);
 
   // Adjust position when clamping changed size for top/left handles
   if (
@@ -147,177 +141,112 @@ export function computeResizeFromDelta(
   };
 }
 
-export function useResizeInteraction(
-  options: UseResizeInteractionOptions
-): UseResizeInteractionReturn {
-  const { itemId, itemType, initialSize, initialPosition, zoom = 1, onResizeEnd } =
-    options;
+export function useResizeInteraction(options: UseResizeInteractionOptions): UseResizeInteractionReturn {
+  const { initialSize, initialPosition } = options;
 
   const [isResizing, setIsResizing] = useState(false);
   const [currentSize, setCurrentSize] = useState(initialSize);
   const [currentPosition, setCurrentPosition] = useState(initialPosition);
 
-  // Keep state in sync with prop changes when not resizing
-  const isResizingRef = useRef(false);
+  // Latest props/state for the DOM listeners of a gesture in progress.
+  const latest = useRef(options);
+  latest.current = options;
+  const current = useRef({ size: currentSize, position: currentPosition });
+  current.current = { size: currentSize, position: currentPosition };
 
+  const isResizingRef = useRef(false);
+  const gesture = useRef<AbortController | null>(null);
+
+  // Follow external size/position changes (server update, rollback) unless mid-resize.
   useEffect(() => {
-    if (!isResizingRef.current) {
-      setCurrentSize(initialSize);
-    }
+    if (!isResizingRef.current) setCurrentSize(initialSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSize.width, initialSize.height]);
 
   useEffect(() => {
-    if (!isResizingRef.current) {
-      setCurrentPosition(initialPosition);
-    }
+    if (!isResizingRef.current) setCurrentPosition(initialPosition);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPosition.x, initialPosition.y]);
 
-  // Keep latest callback/value refs to avoid stale closures
-  const onResizeEndRef = useRef(onResizeEnd);
-  onResizeEndRef.current = onResizeEnd;
+  // Abort a gesture that is still running when the card unmounts.
+  useEffect(() => () => gesture.current?.abort(), []);
 
-  const itemIdRef = useRef(itemId);
-  itemIdRef.current = itemId;
+  const handleResizeStart = useCallback((handle: HandlePosition, e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
 
-  const itemTypeRef = useRef(itemType);
-  itemTypeRef.current = itemType;
+    const target = e.currentTarget as HTMLElement;
+    const pointerId = e.pointerId;
+    const startPointer = { x: e.clientX, y: e.clientY };
+    const startSize = { ...current.current.size };
+    const startPosition = { ...current.current.position };
 
-  const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
-
-  // Refs to track resize state across pointer events
-  const startPointerRef = useRef({ x: 0, y: 0 });
-  const startSizeRef = useRef({ width: 0, height: 0 });
-  const startPositionRef = useRef({ x: 0, y: 0 });
-  const activeHandleRef = useRef<HandlePosition | null>(null);
-  const targetElementRef = useRef<HTMLElement | null>(null);
-  const pointerIdRef = useRef<number | null>(null);
-
-  // Stable event handlers using refs — never recreated
-  const handlePointerMove = useCallback(
-    (e: PointerEvent) => {
-      if (!isResizingRef.current || !activeHandleRef.current) return;
-
-      const deltaX = (e.clientX - startPointerRef.current.x) / zoomRef.current;
-      const deltaY = (e.clientY - startPointerRef.current.y) / zoomRef.current;
-
-      const result = computeResizeFromDelta(
-        activeHandleRef.current,
-        deltaX,
-        deltaY,
-        startSizeRef.current,
-        startPositionRef.current,
-        itemTypeRef.current,
-        e.shiftKey
+    const resultAt = (event: PointerEvent) => {
+      const zoom = latest.current.zoom ?? 1;
+      return computeResizeFromDelta(
+        handle,
+        (event.clientX - startPointer.x) / zoom,
+        (event.clientY - startPointer.y) / zoom,
+        startSize,
+        startPosition,
+        latest.current.itemType,
+        event.shiftKey,
       );
+    };
 
-      setCurrentSize(result.size);
-      setCurrentPosition(result.position);
-    },
-    []
-  );
+    gesture.current?.abort();
+    const controller = new AbortController();
+    gesture.current = controller;
+    const { signal } = controller;
 
-  const handlePointerUp = useCallback(
-    (e: PointerEvent) => {
-      if (!isResizingRef.current || !activeHandleRef.current) return;
-
-      // Release pointer capture
-      if (targetElementRef.current && pointerIdRef.current !== null) {
-        try {
-          targetElementRef.current.releasePointerCapture(
-            pointerIdRef.current
-          );
-        } catch {
-          // Pointer capture may already be released
-        }
+    const finish = () => {
+      try {
+        target.releasePointerCapture(pointerId);
+      } catch {
+        // Already released
       }
-
-      // Clean up listeners
-      const element = targetElementRef.current;
-      if (element) {
-        element.removeEventListener('pointermove', handlePointerMove);
-        element.removeEventListener('pointerup', handlePointerUp);
-      }
-
-      // Compute final result
-      const deltaX = (e.clientX - startPointerRef.current.x) / zoomRef.current;
-      const deltaY = (e.clientY - startPointerRef.current.y) / zoomRef.current;
-
-      const result = computeResizeFromDelta(
-        activeHandleRef.current,
-        deltaX,
-        deltaY,
-        startSizeRef.current,
-        startPositionRef.current,
-        itemTypeRef.current,
-        e.shiftKey
-      );
-
-      setCurrentSize(result.size);
-      setCurrentPosition(result.position);
+      controller.abort();
       isResizingRef.current = false;
       setIsResizing(false);
-
-      onResizeEndRef.current(itemIdRef.current, result.size, result.position);
-
-      // Reset refs
-      activeHandleRef.current = null;
-      targetElementRef.current = null;
-      pointerIdRef.current = null;
-    },
-    [handlePointerMove]
-  );
-
-  const handleResizeStart = useCallback(
-    (handle: HandlePosition, e: React.PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-
-      // Set pointer capture on the target element
-      const target = e.currentTarget as HTMLElement;
-      target.setPointerCapture(e.pointerId);
-
-      // Store initial state from the current DOM element's parent card
-      startPointerRef.current = { x: e.clientX, y: e.clientY };
-      startSizeRef.current = { ...currentSize };
-      startPositionRef.current = { ...currentPosition };
-      activeHandleRef.current = handle;
-      targetElementRef.current = target;
-      pointerIdRef.current = e.pointerId;
-
-      isResizingRef.current = true;
-      setIsResizing(true);
-
-      // Attach move/up listeners to the element with pointer capture
-      target.addEventListener('pointermove', handlePointerMove);
-      target.addEventListener('pointerup', handlePointerUp);
-    },
-    [currentSize, currentPosition, handlePointerMove, handlePointerUp]
-  );
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (targetElementRef.current && pointerIdRef.current !== null) {
-        try {
-          targetElementRef.current.releasePointerCapture(
-            pointerIdRef.current
-          );
-        } catch {
-          // Already released
-        }
-        targetElementRef.current.removeEventListener('pointermove', handlePointerMove);
-        targetElementRef.current.removeEventListener('pointerup', handlePointerUp);
-      }
     };
-  }, [handlePointerMove, handlePointerUp]);
 
-  return {
-    isResizing,
-    currentSize,
-    currentPosition,
-    handleResizeStart,
-  };
+    target.setPointerCapture(pointerId);
+    isResizingRef.current = true;
+    setIsResizing(true);
+
+    target.addEventListener(
+      'pointermove',
+      (event) => {
+        const result = resultAt(event);
+        setCurrentSize(result.size);
+        setCurrentPosition(result.position);
+      },
+      { signal },
+    );
+
+    target.addEventListener(
+      'pointerup',
+      (event) => {
+        finish();
+        const result = resultAt(event);
+        setCurrentSize(result.size);
+        setCurrentPosition(result.position);
+        latest.current.onResizeEnd(latest.current.itemId, result.size, result.position);
+      },
+      { signal },
+    );
+
+    // The browser can cancel a gesture (touch takeover, focus loss): restore the original geometry.
+    target.addEventListener(
+      'pointercancel',
+      () => {
+        finish();
+        setCurrentSize(startSize);
+        setCurrentPosition(startPosition);
+      },
+      { signal },
+    );
+  }, []);
+
+  return { isResizing, currentSize, currentPosition, handleResizeStart };
 }

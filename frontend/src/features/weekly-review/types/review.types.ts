@@ -54,7 +54,12 @@ export const reviewFormSchema = z
   })
   .refine(
     (data) => Object.values(data).some((v) => stripHtml(v).length > 0),
-    { message: 'Preencha pelo menos um campo para salvar a revisão.' }
+    {
+      message: 'Preencha pelo menos um campo para salvar a revisão.',
+      // An object-level issue with an empty path is dropped by react-hook-form and the
+      // user would get no feedback at all, so attach it to the first field.
+      path: ['learning'],
+    }
   );
 
 export type ReviewFormData = z.infer<typeof reviewFormSchema>;

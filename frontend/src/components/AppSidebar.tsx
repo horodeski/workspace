@@ -8,7 +8,8 @@ import {
   User,
   type LucideIcon,
 } from 'lucide-react';
-import { cn } from '../lib/utils';
+import { cn } from '@/lib/utils';
+import { assetUrl } from '@/lib/api';
 import { Separator } from '@/components/ui/separator';
 import { useAuth } from '@/app/useAuth';
 
@@ -28,13 +29,11 @@ const sidebarItems: SidebarItem[] = [
 export function AppSidebar() {
   const { logout, user } = useAuth();
 
-  const apiBase = import.meta.env.VITE_API_URL || '';
-
   return (
     <div className="flex h-screen">
       <aside className="flex w-60 flex-col bg-card px-3 py-6">
         <div className="mb-8 px-3">
-          <h1 className="text-lg font-semibold text-foreground">Workspace</h1>
+          <p className="text-lg font-semibold text-foreground">Workspace</p>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1" aria-label="Navegação principal">
@@ -63,7 +62,7 @@ export function AppSidebar() {
             <div className="flex items-center gap-3 px-3 py-2">
               {user.avatarUrl ? (
                 <img
-                  src={`${apiBase}${user.avatarUrl}`}
+                  src={assetUrl(user.avatarUrl)}
                   alt={user.name}
                   className="h-8 w-8 shrink-0 rounded-full object-cover"
                 />

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Input } from '../components/Input';
-import { Button } from '../components/Button';
-import { api } from '../lib/api';
+import { Input } from '@/components/Input';
+import { Button } from '@/components/ui/button';
+import { api } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
 
 interface VerifyEmailPageProps {
   onVerified: () => void;
@@ -23,12 +24,8 @@ export function VerifyEmailPage({ onVerified, onLogout }: VerifyEmailPageProps) 
     try {
       await api.post('/auth/verify-email', { code });
       onVerified();
-    } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'message' in err) {
-        setError((err as { message: string }).message || 'Código inválido ou expirado.');
-      } else {
-        setError('Erro ao verificar código.');
-      }
+    } catch (err) {
+      setError(getErrorMessage(err, 'Código inválido ou expirado.'));
     } finally {
       setIsLoading(false);
     }
@@ -42,12 +39,8 @@ export function VerifyEmailPage({ onVerified, onLogout }: VerifyEmailPageProps) 
     try {
       await api.post('/auth/resend-verification');
       setSuccess('Novo código enviado para seu email.');
-    } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'message' in err) {
-        setError((err as { message: string }).message || 'Erro ao reenviar código.');
-      } else {
-        setError('Erro ao reenviar código.');
-      }
+    } catch (err) {
+      setError(getErrorMessage(err, 'Erro ao reenviar código.'));
     } finally {
       setIsResending(false);
     }
@@ -83,7 +76,7 @@ export function VerifyEmailPage({ onVerified, onLogout }: VerifyEmailPageProps) 
           )}
 
           {success && (
-            <p className="text-sm text-green-600" role="status">
+            <p className="text-sm text-success" role="status">
               {success}
             </p>
           )}

@@ -34,6 +34,13 @@ export interface SupportEntryAttachmentRecord {
   createdAt: Date;
 }
 
+/** Attachment as exposed to clients (no server-side file path). */
+export type SupportEntryAttachmentPublic = Omit<SupportEntryAttachmentRecord, 'path'>;
+
+export interface SupportEntryWithPublicAttachments extends SupportEntryRecord {
+  attachments: SupportEntryAttachmentPublic[];
+}
+
 export const supportEntriesRepository = {
   async findById(id: string, userId: string): Promise<SupportEntryRecord | null> {
     return prisma.supportEntry.findFirst({
@@ -45,7 +52,7 @@ export const supportEntriesRepository = {
     });
   },
 
-  async findActiveByUserId(userId: string): Promise<SupportEntryRecord[]> {
+  async findActiveByUserId(userId: string): Promise<SupportEntryWithPublicAttachments[]> {
     return prisma.supportEntry.findMany({
       where: {
         userId,
@@ -53,6 +60,12 @@ export const supportEntriesRepository = {
         deletedAt: null,
       },
       orderBy: { createdAt: 'asc' },
+      include: {
+        attachments: {
+          select: { id: true, supportEntryId: true, name: true, mimeType: true, size: true, createdAt: true },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
     });
   },
 

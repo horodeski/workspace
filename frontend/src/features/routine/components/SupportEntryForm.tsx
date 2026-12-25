@@ -1,21 +1,30 @@
 import { useState } from 'react';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-
+import { AttachmentsField, type AttachmentItem } from '@/components/AttachmentsField';
 import { Input } from '@/components/Input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { useAddEntry } from '../hooks/useSupportEntries';
 import {
+  SUPPORT_ATTACHMENT_ACCEPT,
+  SUPPORT_ATTACHMENT_MAX_MB,
   supportEntrySchema,
-  SupportEntryFormData,
+  type SupportEntryFormData,
 } from '../types/routine.types';
 
-interface SupportEntryFormProps {
-  onAdd: (data: { date: string; description: string; duration: string; observation: string }) => Promise<void>;
+const todayDDMM = () => new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+
+const emptyValues = (): SupportEntryFormData => ({ date: todayDDMM(), description: '', duration: '', observation: '' });
+
+interface QueuedFile {
+  id: string;
+  file: File;
 }
 
-export function SupportEntryForm({ onAdd }: SupportEntryFormProps) {
-  const [isSaving, setIsSaving] = useState(false);
+export function SupportEntryForm() {
+  const addEntry = useAddEntry();
+  const [queued, setQueued] = useState<QueuedFile[]>([]);
   const {
     register,
     handleSubmit,
@@ -24,50 +33,37 @@ export function SupportEntryForm({ onAdd }: SupportEntryFormProps) {
     formState: { errors },
   } = useForm<SupportEntryFormData>({
     resolver: zodResolver(supportEntrySchema) as Resolver<SupportEntryFormData>,
-    defaultValues: {
-      date: new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
-      description: '',
-      duration: '',
-      observation: '',
-    },
+    defaultValues: emptyValues(),
   });
 
   const onSubmit = async (data: SupportEntryFormData) => {
-    setIsSaving(true);
     try {
-      await onAdd({
-        date: data.date,
-        description: data.description,
-        duration: data.duration,
-        observation: data.observation ?? '',
-      });
-      reset({
-        date: new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
-        description: '',
-        duration: '',
-        observation: '',
-      });
+      await addEntry.mutateAsync({ data, files: queued.map((q) => q.file) });
+      reset(emptyValues());
+      setQueued([]);
       setFocus('description');
-    } finally {
-      setIsSaving(false);
+    } catch {
+      // Keep what was typed; the error is shown as a toast.
     }
   };
 
+  const items: AttachmentItem[] = queued.map(({ id, file }) => ({
+    id,
+    name: file.name,
+    size: file.size,
+    mimeType: file.type,
+  }));
+  const isSaving = addEntry.isPending;
+
   return (
     <Card>
-      <CardContent className="p-4 pt-4">
+      <CardContent className="space-y-4 p-4 pt-4">
         <form
           onSubmit={handleSubmit(onSubmit)}
-          className="grid grid-cols-[80px_1fr_80px_1fr_auto] gap-3 items-start"
+          noValidate
+          className="grid items-start gap-3 sm:grid-cols-[90px_1fr_100px_1fr_auto]"
         >
-          <Input
-            {...register('date')}
-            label="Data"
-            placeholder="DD/MM"
-            maxLength={5}
-            error={errors.date?.message}
-            disabled={isSaving}
-          />
+          <Input {...register('date')} label="Data" placeholder="DD/MM" maxLength={5} error={errors.date?.message} disabled={isSaving} />
           <Input
             {...register('description')}
             label="Descrição"
@@ -90,21 +86,22 @@ export function SupportEntryForm({ onAdd }: SupportEntryFormProps) {
             error={errors.observation?.message}
             disabled={isSaving}
           />
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium text-transparent select-none">
-              _
-            </span>
-            <Button type="submit" size="sm" disabled={isSaving}>
-              {isSaving && (
-                <svg className="mr-2 h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-              )}
-              Adicionar
-            </Button>
-          </div>
+          {/* Offset by the height of an input label so the button lines up with the fields. */}
+          <Button type="submit" size="sm" isLoading={isSaving} className="sm:mt-[1.625rem]">
+            Adicionar
+          </Button>
         </form>
+
+        <AttachmentsField
+          items={items}
+          accept={SUPPORT_ATTACHMENT_ACCEPT}
+          maxSizeMb={SUPPORT_ATTACHMENT_MAX_MB}
+          disabled={isSaving}
+          onAddFiles={(files) =>
+            setQueued((prev) => [...prev, ...files.map((file) => ({ id: crypto.randomUUID(), file }))])
+          }
+          onRemove={(id) => setQueued((prev) => prev.filter((q) => q.id !== id))}
+        />
       </CardContent>
     </Card>
   );

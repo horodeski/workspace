@@ -1,90 +1,76 @@
-import React from 'react';
-import { ClipboardList, Copy, Download, Check, CheckCircle2 } from 'lucide-react';
-
-import { PageHeader } from '../../../components/PageHeader';
-import { EmptyState } from '../../../components/EmptyState';
-import { Button } from '@/components/ui/button';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Check, CheckCircle2, ClipboardList, Copy, Download } from 'lucide-react';
+import { toast } from 'sonner';
 import { ConfirmDeleteDialog } from '@/components/ConfirmDeleteDialog';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { EmptyState } from '@/components/EmptyState';
+import { PageHeader } from '@/components/PageHeader';
+import { QueryError } from '@/components/QueryError';
+import { PageLoading } from '@/components/Spinner';
+import { Button } from '@/components/ui/button';
+import { getErrorMessage } from '@/lib/errors';
+import { downloadEntryAttachment, fetchFormattedText, supportKeys } from '../api/supportEntries';
+import { EditEntryDialog } from '../components/EditEntryDialog';
+import { FormattedTextPreview } from '../components/FormattedTextPreview';
 import { SupportEntryForm } from '../components/SupportEntryForm';
 import { SupportEntryTable } from '../components/SupportEntryTable';
-import { FormattedTextPreview } from '../components/FormattedTextPreview';
-import { EditEntryDialog } from '../components/EditEntryDialog';
-import { useSupportCardStore } from '../hooks/useRoutineStore';
-import { SupportEntry } from '../types/routine.types';
+import {
+  useClearEntries,
+  useFormattedText,
+  useRemoveEntry,
+  useSupportEntries,
+} from '../hooks/useSupportEntries';
+import type { SupportEntry } from '../types/routine.types';
 
-function downloadDataUrl(dataUrl: string, filename: string) {
-  const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-}
+const COPIED_FEEDBACK_MS = 2000;
 
-export const RoutinePage: React.FC = () => {
-  const { entries, formattedText, isLoading, addEntry, updateEntry, removeEntry, clearEntries, getFormattedText, getAllAttachments, fetchEntries } =
-    useSupportCardStore();
+export function RoutinePage() {
+  const queryClient = useQueryClient();
+  const { data: entries = [], isPending, isError, error, refetch } = useSupportEntries();
+  const { data: formattedText = '' } = useFormattedText(entries.length > 0);
+  const removeEntry = useRemoveEntry();
+  const clearEntries = useClearEntries();
 
-  const [copied, setCopied] = React.useState(false);
-  const [editingEntry, setEditingEntry] = React.useState<SupportEntry | null>(null);
-  const [deleteTarget, setDeleteTarget] = React.useState<SupportEntry | null>(null);
-  const [isDeleting, setIsDeleting] = React.useState(false);
-  const [showFinalizeConfirm, setShowFinalizeConfirm] = React.useState(false);
-  const [isFinalizing, setIsFinalizing] = React.useState(false);
-  const [initialLoad, setInitialLoad] = React.useState(true);
-  const fetched = React.useRef(false);
+  const [copied, setCopied] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SupportEntry | null>(null);
+  const [finalizeOpen, setFinalizeOpen] = useState(false);
 
-  React.useEffect(() => {
-    if (fetched.current) return;
-    fetched.current = true;
-    fetchEntries().finally(() => setInitialLoad(false));
-  }, [fetchEntries]);
+  // Derived from the live list so the dialog reflects attachment changes.
+  const editingEntry = entries.find((entry) => entry.id === editingId) ?? null;
+  const allAttachments = entries.flatMap((entry) => entry.attachments.map((attachment) => ({ entry, attachment })));
 
-  React.useEffect(() => {
-    if (entries.length > 0) {
-      getFormattedText();
+  if (isPending) return <PageLoading />;
+  if (isError && entries.length === 0) return <QueryError error={error} onRetry={() => refetch()} />;
+
+  async function handleCopyText() {
+    try {
+      // Always copy the freshest text, not whatever was cached when the page loaded.
+      const text = await queryClient.fetchQuery({
+        queryKey: supportKeys.formattedText,
+        queryFn: ({ signal }) => fetchFormattedText(signal),
+        staleTime: 0,
+      });
+      if (!text) return;
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Não foi possível copiar o texto.'));
     }
-  }, [entries, getFormattedText]);
-
-  const totalAttachments = entries.reduce((sum, e) => sum + (e.attachments?.length ?? 0), 0);
-
-  if (initialLoad && isLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full text-zinc-500 gap-3">
-        <div className="animate-spin h-6 w-6 border-2 border-zinc-400 border-t-transparent rounded-full" />
-        <span className="text-sm">Carregando...</span>
-      </div>
-    );
   }
 
-  const handleCopyText = async () => {
-    const text = await getFormattedText();
-    if (!text) return;
-
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleDownloadAttachments = () => {
-    const allAttachments = getAllAttachments();
-    if (allAttachments.length === 0) return;
-
-    for (const { attachment } of allAttachments) {
-      downloadDataUrl(attachment.dataUrl, attachment.name);
+  async function handleDownloadAll() {
+    // Sequential: browsers throttle or block bursts of simultaneous downloads.
+    for (const { entry, attachment } of allAttachments) {
+      try {
+        await downloadEntryAttachment(entry.id, attachment);
+      } catch (err) {
+        toast.error(`${attachment.name}: ${getErrorMessage(err, 'falha no download.')}`);
+      }
     }
-  };
-
-  const handleFinalize = () => {
-    setShowFinalizeConfirm(true);
-  };
-
-  const handleConfirmFinalize = async () => {
-    setIsFinalizing(true);
-    await clearEntries();
-    setIsFinalizing(false);
-    setShowFinalizeConfirm(false);
-  };
+  }
 
   return (
     <div className="space-y-6">
@@ -94,36 +80,17 @@ export const RoutinePage: React.FC = () => {
         actions={
           entries.length > 0 ? (
             <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleCopyText}
-                className="gap-2"
-              >
-                {copied ? (
-                  <Check className="h-4 w-4" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
+              <Button variant="outline" size="sm" onClick={handleCopyText}>
+                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 {copied ? 'Copiado!' : 'Copiar texto'}
               </Button>
-              {totalAttachments > 0 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleDownloadAttachments}
-                  className="gap-2"
-                >
+              {allAttachments.length > 0 && (
+                <Button variant="outline" size="sm" onClick={handleDownloadAll}>
                   <Download className="h-4 w-4" />
-                  Baixar anexos ({totalAttachments})
+                  Baixar anexos ({allAttachments.length})
                 </Button>
               )}
-              <Button
-                variant="default"
-                size="sm"
-                onClick={handleFinalize}
-                className="gap-2"
-              >
+              <Button size="sm" onClick={() => setFinalizeOpen(true)}>
                 <CheckCircle2 className="h-4 w-4" />
                 Finalizar card
               </Button>
@@ -132,7 +99,7 @@ export const RoutinePage: React.FC = () => {
         }
       />
 
-      <SupportEntryForm onAdd={addEntry} />
+      <SupportEntryForm />
 
       {entries.length === 0 ? (
         <EmptyState
@@ -144,56 +111,38 @@ export const RoutinePage: React.FC = () => {
         <>
           <SupportEntryTable
             entries={entries}
-            onRemove={async (id) => {
-              const entry = entries.find((e) => e.id === id);
-              if (entry) setDeleteTarget(entry);
-            }}
-            onEdit={setEditingEntry}
+            onEdit={(entry) => setEditingId(entry.id)}
+            onRemove={setDeleteTarget}
+            onDownload={(entry, attachment) =>
+              downloadEntryAttachment(entry.id, attachment).catch((err) =>
+                toast.error(getErrorMessage(err, 'Não foi possível baixar o arquivo.')),
+              )
+            }
           />
-          <FormattedTextPreview
-            text={formattedText}
-            copied={copied}
-            onCopy={handleCopyText}
-          />
+          <FormattedTextPreview text={formattedText} copied={copied} onCopy={handleCopyText} />
         </>
       )}
 
-      <EditEntryDialog
-        entry={editingEntry}
-        onClose={() => setEditingEntry(null)}
-        onSave={async (data) => {
-          if (editingEntry) {
-            await updateEntry(editingEntry.id, data);
-            setEditingEntry(null);
-          }
-        }}
-      />
+      <EditEntryDialog entry={editingEntry} onClose={() => setEditingId(null)} />
 
       <ConfirmDeleteDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-        title={deleteTarget?.description || ''}
-        isLoading={isDeleting}
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title={deleteTarget?.description ?? ''}
         onConfirm={async () => {
-          if (deleteTarget) {
-            setIsDeleting(true);
-            await removeEntry(deleteTarget.id);
-            setIsDeleting(false);
-            setDeleteTarget(null);
-          }
+          if (deleteTarget) await removeEntry.mutateAsync(deleteTarget.id);
         }}
       />
 
-      <ConfirmDeleteDialog
-        open={showFinalizeConfirm}
-        onOpenChange={(open) => { if (!open) setShowFinalizeConfirm(false); }}
-        title="card de apoio"
+      <ConfirmDialog
+        open={finalizeOpen}
+        onOpenChange={setFinalizeOpen}
+        title="Finalizar card de apoio"
         description="Tem certeza que deseja finalizar o card de apoio? Todos os registros e anexos serão apagados."
-        isLoading={isFinalizing}
-        onConfirm={handleConfirmFinalize}
+        confirmLabel="Finalizar"
+        destructive
+        onConfirm={() => clearEntries.mutateAsync().then(() => undefined)}
       />
     </div>
   );
-};
-
-RoutinePage.displayName = 'RoutinePage';
+}

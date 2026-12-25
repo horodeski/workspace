@@ -1,127 +1,171 @@
-import React from 'react';
+import { useState } from 'react';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-
+import { toast } from 'sonner';
+import { AttachmentsField, type AttachmentItem } from '@/components/AttachmentsField';
 import { Input } from '@/components/Input';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from '@/components/ui/dialog';
+import { getErrorMessage } from '@/lib/errors';
+import { downloadEntryAttachment } from '../api/supportEntries';
 import {
+  useDeleteEntryAttachment,
+  useUpdateEntry,
+  useUploadEntryAttachment,
+} from '../hooks/useSupportEntries';
+import {
+  SUPPORT_ATTACHMENT_ACCEPT,
+  SUPPORT_ATTACHMENT_MAX_MB,
   supportEntrySchema,
-  SupportEntryFormData,
-  SupportEntry,
+  type SupportEntry,
+  type SupportEntryFormData,
 } from '../types/routine.types';
 
 interface EditEntryDialogProps {
   entry: SupportEntry | null;
   onClose: () => void;
-  onSave: (data: { date: string; description: string; duration: string; observation: string }) => Promise<void>;
 }
 
-export function EditEntryDialog({ entry, onClose, onSave }: EditEntryDialogProps) {
-  const [isSaving, setIsSaving] = React.useState(false);
+export function EditEntryDialog({ entry, onClose }: EditEntryDialogProps) {
+  return (
+    <Dialog open={entry !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Editar atividade</DialogTitle>
+          <DialogDescription>Altere os dados da atividade de apoio.</DialogDescription>
+        </DialogHeader>
+        {/* Keyed by entry so the form starts fresh each time a different entry is opened. */}
+        {entry && <EditEntryForm key={entry.id} entry={entry} onClose={onClose} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditEntryForm({ entry, onClose }: { entry: SupportEntry; onClose: () => void }) {
+  const updateEntry = useUpdateEntry();
+  const uploadAttachment = useUploadEntryAttachment();
+  const deleteAttachment = useDeleteEntryAttachment();
+  const [uploading, setUploading] = useState<{ id: string; file: File }[]>([]);
+  const [removingIds, setRemovingIds] = useState<string[]>([]);
+
   const {
     register,
     handleSubmit,
-    reset,
     formState: { errors },
   } = useForm<SupportEntryFormData>({
     resolver: zodResolver(supportEntrySchema) as Resolver<SupportEntryFormData>,
     defaultValues: {
-      date: entry?.date ?? '',
-      description: entry?.description ?? '',
-      duration: entry?.duration ?? '',
-      observation: entry?.observation ?? '',
+      date: entry.date,
+      description: entry.description,
+      duration: entry.duration,
+      observation: entry.observation,
     },
   });
 
-  React.useEffect(() => {
-    if (entry) {
-      reset({
-        date: entry.date,
-        description: entry.description,
-        duration: entry.duration,
-        observation: entry.observation,
-      });
-      setIsSaving(false);
-    }
-  }, [entry, reset]);
-
   const onSubmit = async (data: SupportEntryFormData) => {
-    setIsSaving(true);
     try {
-      await onSave({
-        date: data.date,
-        description: data.description,
-        duration: data.duration,
-        observation: data.observation ?? '',
-      });
-    } finally {
-      setIsSaving(false);
+      await updateEntry.mutateAsync({ id: entry.id, data });
+      onClose();
+    } catch {
+      // Stay open so the edits aren't lost; the error is shown as a toast.
     }
   };
 
+  const items: AttachmentItem[] = [
+    ...entry.attachments.map((a) => ({
+      id: a.id,
+      name: a.name,
+      size: a.size,
+      mimeType: a.mimeType,
+      busy: removingIds.includes(a.id),
+    })),
+    ...uploading.map(({ id, file }) => ({ id, name: file.name, size: file.size, mimeType: file.type, busy: true })),
+  ];
+
+  async function handleAddFiles(files: File[]) {
+    const entries = files.map((file) => ({ id: crypto.randomUUID(), file }));
+    setUploading((prev) => [...prev, ...entries]);
+    await Promise.allSettled(
+      entries.map(async ({ id, file }) => {
+        try {
+          await uploadAttachment.mutateAsync({ entryId: entry.id, file });
+        } finally {
+          setUploading((prev) => prev.filter((item) => item.id !== id));
+        }
+      }),
+    );
+  }
+
+  async function handleRemove(attachmentId: string) {
+    setRemovingIds((prev) => [...prev, attachmentId]);
+    try {
+      await deleteAttachment.mutateAsync({ entryId: entry.id, attachmentId });
+    } catch {
+      // reported by the mutation cache
+    } finally {
+      setRemovingIds((prev) => prev.filter((id) => id !== attachmentId));
+    }
+  }
+
+  async function handleDownload(item: AttachmentItem) {
+    try {
+      await downloadEntryAttachment(entry.id, item);
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Não foi possível baixar o arquivo.'));
+    }
+  }
+
+  const isSaving = updateEntry.isPending;
+
   return (
-    <Dialog open={entry !== null} onOpenChange={(open: boolean) => { if (!open && !isSaving) onClose(); }}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Editar atividade</DialogTitle>
-          <DialogDescription>
-            Altere os dados da atividade de apoio.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3">
-          <Input
-            {...register('date')}
-            label="Data"
-            placeholder="DD/MM"
-            maxLength={5}
-            error={errors.date?.message}
-            disabled={isSaving}
-          />
-          <Input
-            {...register('description')}
-            label="Descrição"
-            placeholder="Ex: Ajudei o Heitor a subir o ambiente"
-            error={errors.description?.message}
-            disabled={isSaving}
-          />
-          <Input
-            {...register('duration')}
-            label="Duração"
-            placeholder="Ex: 2h"
-            maxLength={20}
-            error={errors.duration?.message}
-            disabled={isSaving}
-          />
-          <Input
-            {...register('observation')}
-            label="Observação"
-            placeholder="Ex: foto da ligação"
-            error={errors.observation?.message}
-            disabled={isSaving}
-          />
-          <div className="flex justify-end gap-2 mt-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={isSaving}>
-              {isSaving && (
-                <svg className="mr-2 h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-              )}
-              Salvar
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-3">
+      <Input {...register('date')} label="Data" placeholder="DD/MM" maxLength={5} error={errors.date?.message} disabled={isSaving} />
+      <Input
+        {...register('description')}
+        label="Descrição"
+        placeholder="Ex: Ajudei o Heitor a subir o ambiente"
+        error={errors.description?.message}
+        disabled={isSaving}
+      />
+      <Input
+        {...register('duration')}
+        label="Duração"
+        placeholder="Ex: 2h"
+        maxLength={20}
+        error={errors.duration?.message}
+        disabled={isSaving}
+      />
+      <Input
+        {...register('observation')}
+        label="Observação"
+        placeholder="Ex: foto da ligação"
+        error={errors.observation?.message}
+        disabled={isSaving}
+      />
+      <AttachmentsField
+        items={items}
+        accept={SUPPORT_ATTACHMENT_ACCEPT}
+        maxSizeMb={SUPPORT_ATTACHMENT_MAX_MB}
+        disabled={isSaving}
+        onAddFiles={handleAddFiles}
+        onRemove={handleRemove}
+        onDownload={handleDownload}
+      />
+      <DialogFooter className="mt-2">
+        <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
+          Cancelar
+        </Button>
+        <Button type="submit" isLoading={isSaving}>
+          Salvar
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
